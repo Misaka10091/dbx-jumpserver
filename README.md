@@ -9,7 +9,7 @@
 在连接编辑页选择 **AccessKey ID / Secret** 或 **账号密码（SSH）**。旧连接默认继续使用 AccessKey。登录密码和 AccessKey 由 DBX Secret Store 管理。
 
 1. 保存并连接 JumpServer。图形验证码显示在输入框上方。支持 `host.requestUserInput.image` 的 DBX 直接使用客户端弹窗。官方 macOS 或 Windows 客户端缺少该接口时，插件会打开自己的系统输入弹窗。验证码图片只通过内存传递，弹窗关闭后释放，不创建本地图片文件。需要动态验证码时，在 DBX 输入本次动态码。
-2. 打开工作台的 **SSH 终端**，选择组织、资产和授权账号。在 **终端** 和 **文件管理** 标签之间切换。用列表复选框选择项目，可批量下载文件或确认删除。下载逐个选择保存位置，上传可在 DBX 文件选择框里一次选择多个本机文件。文件管理显示 JumpServer 授权的 SFTP 根目录。
+2. 打开工作台的 **SSH 终端**，选择组织、资产和授权账号。可在连接编辑的 **高级** 页填写 **SSH 资产默认搜索词**（例如“大数据”）；进入该标签页会自动按名称或地址筛选资产，留空则显示全部资产。在 **终端** 和 **文件管理** 标签之间切换。用列表复选框选择项目，可批量下载文件或确认删除。下载逐个选择保存位置，上传可在 DBX 文件选择框里一次选择多个本机文件。文件管理显示 JumpServer 授权的 SFTP 根目录。
 3. 需要外部 MCP 时，在对应连接的编辑页启用 **允许 MCP 只读巡检** 或 **允许 SSH 和 SFTP 的 MCP 工具**，再到 DBX **设置 → MCP → 能力**给 JumpServer 授予所需工具和访问级别。使用账号密码或网页终端模式时，先在桌面端完成登录并保持 DBX 打开，以便外部 MCP 复用该会话。
 
 `ssh_list_organizations`、`ssh_list_assets` 和 `ssh_list_accounts` 返回授权范围内的对象。`ssh_inspect` 接收组织、资产和账号，支持 `hostname`、`whoami`、`uptime`、`uname -sr` 和 `df -h`。工作台和 MCP 都通过 KoKo 代理访问目标，继续使用 JumpServer 的资产、账号、登录和命令策略。
@@ -23,7 +23,7 @@ SSH 和 SFTP 模式提供与 DBX SSH 插件同名的 16 项工具。运行命令
 ## 功能
 
 - **多凭证配置**：一个 JumpServer 连接可以保存多组具名配置，分别记录组织、应用/资产、数据库、系统账号和目标 DBX 连接；支持另存、切换、重命名和删除，并恢复最后使用的配置。
-- **一键刷新并填入**：获取新的 `connection-token` 后，通过本机 `dbx://` 链接打开已填好的 DBX 连接表单。现有连接默认只更新用户名和密码，也可选择同时更新连接地址。
+- **一键刷新并填入**：获取新的 `connection-token` 后，通过 DBX Host API 预填已保存连接的编辑表单。现有连接默认只更新用户名和密码，也可选择同时更新连接地址；新建连接通过本机 `dbx://` 链接打开表单。
 - **自动发现连接地址**：通过 JumpServer `terminal/endpoints/smart/` 读取 `host` 和 `magnus_listen_db_port`，不需要手动填写数据库代理主机或端口。
 - **支持数据库**：MySQL / MariaDB、PostgreSQL、SQL Server。MariaDB 映射为 DBX 的 MySQL 连接。
 - **凭证不落地到配置**：AccessKey 和 AccessKey Secret 保存在 DBX Secret Store；临时密码不会写入工作台配置存储。
@@ -48,8 +48,8 @@ pnpm run package
 当前平台生成的候选包，例如 Apple Silicon：
 
 ```text
-dist/io.github.misaka10091.jumpserver-0.2.11-darwin-arm64.dbxp
-dist/io.github.misaka10091.jumpserver-0.2.11-darwin-arm64.artifact.json
+dist/io.github.misaka10091.jumpserver-0.2.12-darwin-arm64.dbxp
+dist/io.github.misaka10091.jumpserver-0.2.12-darwin-arm64.artifact.json
 ```
 
 这是官方插件 CLI 生成的**未签名**候选包。为自己构建的包可通过 DBX **插件中心 → 设置 → 安装 .dbxp** 安装，需使用对应系统和架构的构建产物。
@@ -124,17 +124,17 @@ DBX 工作台
 
 ### 关于 DBX 插件 API
 
-DBX 的 `connection/action` 可以通过 `fieldValues` 更新插件自己声明的连接表单；`host.connections:read` 只提供已配置连接的脱敏摘要，目前没有修改现有内置数据库连接的 Host API。因此本插件通过本机 `dbx://connection/new?id=...` 打开 DBX 的连接编辑表单，由 DBX 完成实际保存。`window.dbxPlugin.openUrl` 只接受 HTTP / HTTPS，不能用于打开 `dbx://`。
+插件通过 `host.connections:read` 列出已保存连接的脱敏摘要。桌面主窗口提供 `connectionEditApi` 时，插件用 `connections.getEditFields()` 检查目标支持预填的字段，再用 `connections.openEdit()` 打开编辑草稿。两者都需要 `host.connections:edit` 权限。DBX 在用户确认后保存，关闭表单会丢弃草稿。新建连接仍通过本机 `dbx://connection/new` 打开表单，`window.dbxPlugin.openUrl` 只接受 HTTP / HTTPS，不能用于打开 `dbx://`。
 
 DBX 工作台使用 `sandbox="allow-scripts"`，不放开原生表单提交，所以刷新按钮使用直接 `click` 处理，不依赖 `submit` 事件。
 
 ## 兼容与限制
 
-- DBX 需要支持 `host.storage`、`host.connections:read` 和 `dbx://connection/new` 现有连接编辑。
+- DBX 需要支持 `host.storage`、`host.connections:read` 和 Host API 1.5；已保存连接预填还需要 `host.connections:edit`。
 - JumpServer 需要提供可用的数据库代理及 `terminal/endpoints/smart/` 接口。
 - 当前适配 JumpServer v2 兼容接口的 `system_user` / `application` / `asset` 模型；仅提供 `account` 模型的新版本需要单独适配。
 - 自动填入要求 Sidecar 与 DBX 桌面版运行在同一台电脑。Web / Docker 部署请使用 **获取参数** 后手动复制。
-- 深链更新支持 DBX 内置 MySQL、PostgreSQL 和 SQL Server 的字段模式连接；特殊驱动或连接字符串模式可能被 DBX 拒绝。
+- 预填支持 DBX 内置 MySQL、PostgreSQL 和 SQL Server 的字段模式连接。可用字段由 DBX 根据目标连接判断，用户确认后才会保存。
 - 安装包为本地构建版本。数据库凭证流程的兼容条件仍以对应 JumpServer 版本为准。
 
 ## 安全说明
@@ -142,7 +142,7 @@ DBX 工作台使用 `sandbox="allow-scripts"`，不放开原生表单提交，�
 - AccessKey ID、Secret 和登录密码由 DBX Secret Store 管理。账号密码模式在插件进程内保留网页会话，动态验证码不保存。
 - 工作台配置存储只包含配置名称、组织/资源/账号/目标 ID、数据库名和更新地址开关；不保存密码或令牌。
 - JumpServer API 使用 HTTPS 证书校验，HTTP 跳转不会携带签名凭据继续请求。
-- “刷新并填入 DBX”生成的链接包含临时用户名和密码，不要转发或截图分享。
+- 已保存连接的临时凭证通过宿主桥直接传入编辑草稿。新建连接使用的 `dbx://` 链接包含临时凭证，不要转发或截图分享。
 - “获取参数”仅在当前工作台内显示临时凭证，可点击“清除显示”；复制密码会写入系统剪贴板。
 
 ## 常见问题

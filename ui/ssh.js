@@ -9,6 +9,7 @@
   const account = $('ssh-account');
   const screen = $('ssh-terminal');
   let connectionId = '';
+  let defaultSearch = '';
   let active = null;
   let busy = false;
   let epoch = 0;
@@ -101,6 +102,8 @@
     status('正在加载组织…');
     const result = await bridge.invoke('jumpserver/profile', { connectionId: id });
     if (id !== connectionId) return;
+    defaultSearch = String(result.sshAssetSearch || '').trim();
+    $('ssh-search').value = defaultSearch;
     options(org, '选择组织', result.organizations);
     status(result.organizations.length ? '选择组织后加载 SSH 资产。' : 'JumpServer 没有返回可用组织。');
     await loadAssets();
@@ -206,6 +209,10 @@
     $('show-database').setAttribute('aria-pressed', String(!ssh));
     $('show-ssh').setAttribute('aria-pressed', String(ssh));
     if (ssh && !connectionId) void run(loadOrganizations);
+    else if (ssh) {
+      $('ssh-search').value = defaultSearch;
+      void run(loadAssets);
+    }
   }
 
   options(org, '选择组织');

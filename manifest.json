@@ -3,16 +3,17 @@
   "manifest_version": 1,
   "id": "io.github.misaka10091.jumpserver",
   "name": "JumpServer",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "publisher": "dbx-jumpserver",
   "description": "使用 JumpServer 登录 SSH 资产、运行 MCP 巡检并获取数据库临时凭证。",
   "icon": "assets/plugin.svg",
   "engines": {
-    "host_api": "1"
+    "host_api": "^1.5"
   },
   "permissions": [
     "host.storage",
-    "host.connections:read"
+    "host.connections:read",
+    "host.connections:edit"
   ],
   "entrypoints": {
     "backend": {
@@ -280,6 +281,15 @@
               }
             ]
           }
+        },
+        {
+          "key": "ssh_asset_search",
+          "label": "SSH 资产默认搜索词（可选）",
+          "type": "text",
+          "binding": "config",
+          "default": "",
+          "placeholder": "例如：大数据",
+          "description": "进入 SSH 终端标签页时，自动按资产名称或地址搜索；留空则显示全部资产。"
         },
         {
           "key": "connect_timeout_secs",

@@ -14,7 +14,7 @@ import (
 )
 
 const pluginID = "io.github.misaka10091.jumpserver"
-const version = "0.2.11"
+const version = "0.2.12"
 
 type session struct {
 	client         *jmsClient
@@ -27,6 +27,7 @@ type session struct {
 	sshFingerprint string
 	expireMinutes  int
 	orgID          string
+	sshAssetSearch string
 	mcpRead        bool
 	mcpOperations  bool
 	readOnly       bool
@@ -99,6 +100,10 @@ func parseSession(raw json.RawMessage) (string, *session, error) {
 	mcpRead, _ := c.Config["mcp_read"].(bool)
 	mcpOperations, _ := c.Config["mcp_operations"].(bool)
 	s := &session{client: client, expireMinutes: minutes, orgID: text(c.Config["org_id"]), mcpRead: mcpRead, mcpOperations: mcpOperations, readOnly: c.ReadOnly}
+	s.sshAssetSearch = strings.TrimSpace(text(c.Config["ssh_asset_search"]))
+	if len(s.sshAssetSearch) > 256 {
+		return "", nil, errors.New("SSH 资产默认搜索词不能超过 256 个字符")
+	}
 	s.sshHost = strings.TrimSpace(text(c.Config["ssh_gateway_host"]))
 	s.sshPort = number(c.Config["ssh_gateway_port"])
 	s.sshFingerprint = strings.TrimSpace(text(c.Config["ssh_host_fingerprint"]))
@@ -244,7 +249,7 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
-		return object{"username": s.username, "organizations": orgs, "expireMinutes": s.expireMinutes}, nil
+		return object{"username": s.username, "organizations": orgs, "expireMinutes": s.expireMinutes, "sshAssetSearch": s.sshAssetSearch}, nil
 	case "jumpserver/resources", "jumpserver/accounts":
 		if !safeID.MatchString(in.OrgID) {
 			return nil, errors.New("请先选择实际组织")
@@ -290,6 +295,9 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 		}
 		return object{"items": items}, nil
 	case "jumpserver/fill", "jumpserver/credentials":
+		if method == "jumpserver/fill" && in.TargetID != "" {
+			return nil, errors.New("请通过 DBX 工作台预填已保存连接的编辑表单")
+		}
 		p.mu.Lock()
 		if p.refreshing[in.ConnectionID] {
 			p.mu.Unlock()

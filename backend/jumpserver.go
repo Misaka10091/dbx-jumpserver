@@ -468,6 +468,10 @@ func (c *jmsClient) databaseEndpoint(ctx context.Context, org, kind, resourceID,
 	return host, port, nil
 }
 
+func newConnectionLink(c credentials) (string, error) {
+	return connectionLink(c, selection{})
+}
+
 func connectionLink(c credentials, in selection) (string, error) {
 	if in.TargetID == "" || in.UpdateEndpoint {
 		if err := validateDiscoveredEndpoint(c.Host, c.Port); err != nil {

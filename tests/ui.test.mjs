@@ -28,14 +28,18 @@ async function mount({ store = new Map(), connectionId = 'service-1', resourceMi
   const calls = [];
   const bridge = {
     ready: Promise.resolve(), context: { connectionId },
-    capabilities: { storage: true, connectionsApi: true, clipboardWrite: true },
+    capabilities: { storage: true, connectionsApi: true, connectionEditApi: true, clipboardWrite: true },
+    connections: {
+      async getEditFields() { return ['username', 'password', 'host', 'port', 'database'].map((key) => ({ key })); },
+      async openEdit() { return { opened: true }; },
+    },
     storage: { get: async (key) => store.get(key) ?? null, set: async (key, value) => { store.set(key, structuredClone(value)); } },
     getConnections: async () => [{ id: 'target-1', name: 'Saved MySQL', dbType: 'mysql' }, { id: 'pg', name: 'Postgres', dbType: 'postgres' }],
     clipboard: { writeText: async () => {} },
     onContext(fn) { this.contextHandler = fn; },
     async invoke(method, params) {
       calls.push({ method, params });
-      if (fail === method) throw new Error('服务暂时不可用');
+      if (fail === method || (fail === 'jumpserver/fill' && method === 'jumpserver/credentials')) throw new Error('服务暂时不可用');
       if (method === 'jumpserver/profile') return { username: 'alice', organizations: [{ id: 'org-1', name: '研发组织' }, { id: 'org-2', name: '其他组织' }], expireMinutes: 60 };
       if (method === 'jumpserver/resources') return { items: resourceMissing ? [] : [{ id: 'db-1', name: '<img src=x onerror=alert(1)>', protocol: 'mysql' }] };
       if (method === 'jumpserver/accounts') return { items: accountMissing ? [] : [{ id: 'account-1', name: 'Read only', username: 'readonly', protocol: 'mysql' }] };
@@ -109,19 +113,19 @@ test('organization changes clear stale resource/account/target choices', async (
 
 test('fill rejects duplicate clicks and persists no temporary password', async (t) => {
   let release; const gate = new Promise((resolve) => { release = resolve; });
-  const ui = await mount({ store: new Map([['binding:service-1', remembered]]), holdFill: gate }); t.after(() => ui.dom.window.close());
+  const ui = await mount({ store: new Map([['binding:service-1', { ...remembered, targetId: '', targetType: '' }]]), holdFill: gate }); t.after(() => ui.dom.window.close());
   ui.$('fill').click(); ui.$('fill').click(); await turn();
   assert.equal(ui.calls.filter((c) => c.method === 'jumpserver/fill').length, 1); assert.equal(ui.$('fill').disabled, true);
   assert.equal(ui.$('fill').textContent, '正在填入…');
   assert.equal(ui.$('action-status').hidden, false);
-  assert.match(ui.$('action-status').textContent, /正在创建临时凭证/);
+  assert.match(ui.$('action-status').textContent, /正在准备临时凭证/);
   release(); await settled(ui.dom); assert.equal(ui.$('fill').disabled, false);
   assert.match(ui.$('status').textContent, /已请求打开 DBX/);
   assert.equal(JSON.stringify([...ui.store.values()]).includes('password'), false);
 });
 
 test('API errors are visible and allow retry', async (t) => {
-  const ui = await mount({ store: new Map([['binding:service-1', remembered]]), fail: 'jumpserver/fill' }); t.after(() => ui.dom.window.close());
+  const ui = await mount({ store: new Map([['binding:service-1', { ...remembered, targetId: '', targetType: '' }]]), fail: 'jumpserver/fill' }); t.after(() => ui.dom.window.close());
   ui.$('fill').click(); await settled(ui.dom);
   assert.equal(ui.$('status').dataset.tone, 'error'); assert.match(ui.$('status').textContent, /服务暂时不可用/); assert.equal(ui.$('fill').disabled, false);
   assert.equal(ui.$('action-status').hidden, false); assert.equal(ui.$('action-status').dataset.tone, 'error');
@@ -130,7 +134,7 @@ test('API errors are visible and allow retry', async (t) => {
 });
 
 test('fill uses click without relying on a native submit event', async (t) => {
-  const ui = await mount({ store: new Map([['binding:service-1', remembered]]) }); t.after(() => ui.dom.window.close());
+  const ui = await mount({ store: new Map([['binding:service-1', { ...remembered, targetId: '', targetType: '' }]]) }); t.after(() => ui.dom.window.close());
   assert.equal(ui.$('fill').type, 'button');
   let submitEvents = 0;
   ui.$('form').addEventListener('submit', () => { submitEvents++; });
@@ -160,13 +164,24 @@ test('new connections fill without manual gateway configuration', async (t) => {
   assert.equal(ui.calls.find((call) => call.method === 'jumpserver/fill').params.targetId, '');
 });
 
+test('existing connections prefill explicit fields through the DBX host editor', async (t) => {
+  const ui = await mount({ store: new Map([['binding:service-1', { ...remembered, updateEndpoint: true }]]) }); t.after(() => ui.dom.window.close());
+  const edits = [];
+  ui.bridge.connections.openEdit = async (request) => { edits.push(request); return { opened: true }; };
+  ui.$('fill').click(); await settled(ui.dom);
+  assert.equal(ui.calls.filter((call) => call.method === 'jumpserver/fill').length, 0);
+  assert.equal(ui.calls.filter((call) => call.method === 'jumpserver/credentials').length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(edits)), [{ connectionId: 'target-1', fields: { username: 'token-id-for-test', password: 'temporary-password', host: 'proxy.test', port: 33061, database: 'orders' } }]);
+  assert.match(ui.$('status').textContent, /请在 DBX 连接表单中检查并保存/);
+});
+
 test('restores the automatic endpoint update choice along with the target', async (t) => {
   const ui = await mount({ store: new Map([['binding:service-1', { ...remembered, updateEndpoint: true }]]) }); t.after(() => ui.dom.window.close());
   assert.equal(ui.$('update-endpoint').checked, true);
   assert.equal(ui.$('update-endpoint-row').hidden, false);
   assert.match(ui.$('target-hint').textContent, /smart/);
   ui.$('fill').click(); await settled(ui.dom);
-  assert.equal(ui.calls.find((call) => call.method === 'jumpserver/fill').params.updateEndpoint, true);
+  assert.equal(ui.calls.find((call) => call.method === 'jumpserver/credentials').params.updateEndpoint, true);
 });
 
 test('one JumpServer keeps multiple independent named profiles', async (t) => {
@@ -314,8 +329,10 @@ test('switches terminal and file tabs and uses DBX file dialogs for both transfe
     async invoke(method, params) {
       calls.push({ method, params });
       switch (method) {
-        case 'jumpserver/profile': return { organizations: [{ id: 'org' }] };
-        case 'jumpserver/ssh/assets': return { items: [{ id: 'asset' }] };
+        case 'jumpserver/profile': return { organizations: [{ id: 'org' }], sshAssetSearch: '大数据' };
+        case 'jumpserver/ssh/assets':
+          assert.equal(params.search, '大数据');
+          return { items: [{ id: 'asset' }] };
         case 'jumpserver/ssh/accounts': return { items: [{ id: 'account' }] };
         case 'jumpserver/ssh/files/list':
           return { sftpRoot: '/tmp', resolvedPath: '/tmp', items: [{ name: 'fixture.jar', size: '4', is_dir: false }, { name: 'other.jar', size: '4', is_dir: false }, { name: 'tmp-folder', is_dir: true }] };
@@ -346,7 +363,16 @@ test('switches terminal and file tabs and uses DBX file dialogs for both transfe
     dom.window.eval(await readFile(new URL('../ui/' + path, import.meta.url), 'utf8'));
   }
   $('show-ssh').click();
-  await waitFor(() => !$('ssh-open').disabled);
+  await waitFor(() => $('ssh-account').selectedIndex === 1);
+  assert.equal($('ssh-search').value, '大数据');
+  assert.equal(calls.filter((call) => call.method === 'jumpserver/ssh/assets').length, 1);
+  $('show-database').click();
+  $('show-ssh').click();
+  await waitFor(() => calls.filter((call) => call.method === 'jumpserver/ssh/assets').length === 2);
+  assert.equal($('ssh-search').value, '大数据');
+  await waitFor(() => $('ssh-open').disabled === false);
+  assert.equal($('ssh-search').value, '大数据');
+  assert.equal(calls.filter((call) => call.method === 'jumpserver/ssh/assets').length, 2);
   $('ssh-tab-files').click();
   await waitFor(() => $('ssh-file-list').rows.length === 3 && !$('ssh-file-upload').disabled);
   assert.equal($('ssh-terminal-panel').hidden, true);
