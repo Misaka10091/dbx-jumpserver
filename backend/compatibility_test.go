@@ -126,6 +126,18 @@ func TestLegacyUsernameTemplateDoesNotAlterDatabaseTokenID(t *testing.T) {
 	}
 }
 
+func TestSSHAssetDefaultSearchIsTrimmedAndValidated(t *testing.T) {
+	raw := json.RawMessage(`{"connection":{"id":"service","host":"https://jumpserver.example.com","external_config":{"ssh_asset_search":" 大数据 "},"connection_secrets":{"access_key":"ak","secret_key":"sk"}}}`)
+	_, saved, err := parseSession(raw)
+	if err != nil || saved.sshAssetSearch != "大数据" {
+		t.Fatal("default SSH asset search must be preserved", err)
+	}
+	raw = json.RawMessage(`{"connection":{"id":"service","host":"https://jumpserver.example.com","external_config":{"ssh_asset_search":"` + strings.Repeat("s", 257) + `"},"connection_secrets":{"access_key":"ak","secret_key":"sk"}}}`)
+	if _, _, err = parseSession(raw); err == nil {
+		t.Fatal("overlong default search accepted")
+	}
+}
+
 func TestCredentialServiceDoesNotRequireGatewaySettings(t *testing.T) {
 	raw := json.RawMessage(`{"connection":{"id":"service","host":"https://jumpserver.example.com","external_config":{},"connection_secrets":{"access_key":"ak","secret_key":"sk"}}}`)
 	id, _, err := parseSession(raw)
