@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.misaka10091.jumpserver",
   "name": "JumpServer",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "publisher": "dbx-jumpserver",
   "description": "使用 JumpServer 登录 SSH 资产、运行 MCP 巡检并获取数据库临时凭证。",
   "icon": "assets/plugin.svg",

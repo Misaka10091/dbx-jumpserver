@@ -14,7 +14,7 @@ import (
 )
 
 const pluginID = "io.github.misaka10091.jumpserver"
-const version = "0.2.12"
+const version = "0.2.13"
 
 type session struct {
 	client         *jmsClient
@@ -430,6 +430,14 @@ func serve(input io.Reader, output io.Writer, p *plugin) error {
 			timeout := 110 * time.Second
 			if req.Method == "jumpserver/ssh/files/prepare-download" {
 				timeout = 250 * time.Second
+			}
+			if req.Method == "mcp/call" {
+				var call struct {
+					Tool string `json:"tool"`
+				}
+				if json.Unmarshal(req.Params, &call) == nil && call.Tool == "sftp_upload" {
+					timeout = fileTransferTimeout + 10*time.Second
+				}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()

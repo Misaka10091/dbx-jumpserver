@@ -195,7 +195,7 @@ func (f *webFiles) copyFile(remote string, writer io.Writer, limit int64) (int64
 	return count, err
 }
 
-func (f *webFiles) writeFile(remote string, data []byte, overwrite bool) error {
+func (f *webFiles) writeFile(remote string, reader io.Reader, size int64, overwrite bool) error {
 	_, err := f.stat(remote)
 	if err == nil && !overwrite {
 		return errors.New("SFTP 目标文件已存在")
@@ -209,25 +209,41 @@ func (f *webFiles) writeFile(remote string, data []byte, overwrite bool) error {
 	}
 	id := strconv.FormatUint(uint64(binary.BigEndian.Uint32(idBytes[:])&0x7fffffff)+1, 10)
 	const chunkSize = 512 << 10
-	chunked := len(data) > chunkSize
+	chunked := size > chunkSize
+	data := make([]byte, min(size, chunkSize))
 	if !chunked {
-		result, _, err := f.exchange(id, "upload", object{"path": f.resolvedPath(remote), "size": len(data), "chunk": false}, data, nil, 0)
+		if _, err := io.ReadFull(reader, data); err != nil || !uploadAtEOF(reader) {
+			return errors.New("无法读取上传文件或文件大小已变化")
+		}
+		result, _, err := f.exchange(id, "upload", object{"path": f.resolvedPath(remote), "size": size, "chunk": false}, data, nil, 0)
 		if err == nil && result.Data != "ok" {
 			err = errors.New("KoKo 未确认文件上传")
 		}
 		return err
 	}
-	for offset := 0; offset < len(data); offset += chunkSize {
-		end := min(offset+chunkSize, len(data))
-		if _, _, err := f.exchange(id, "upload", object{"path": f.resolvedPath(remote), "size": len(data), "offset": offset, "chunk": true}, data[offset:end], nil, 0); err != nil {
+	for offset := int64(0); offset < size; offset += chunkSize {
+		chunk := data[:min(chunkSize, size-offset)]
+		if _, err := io.ReadFull(reader, chunk); err != nil {
+			return errors.New("无法读取上传文件或文件大小已变化")
+		}
+		if _, _, err := f.exchange(id, "upload", object{"path": f.resolvedPath(remote), "size": size, "offset": offset, "chunk": true}, chunk, nil, 0); err != nil {
 			return err
 		}
+	}
+	if !uploadAtEOF(reader) {
+		return errors.New("无法读取上传文件或文件大小已变化")
 	}
 	result, _, err := f.exchange(id, "upload", object{"path": f.resolvedPath(remote), "merge": true}, nil, nil, 0)
 	if err == nil && result.Data != "ok" {
 		err = errors.New("KoKo 未确认上传分片合并")
 	}
 	return err
+}
+
+func uploadAtEOF(reader io.Reader) bool {
+	var extra [1]byte
+	_, err := io.ReadFull(reader, extra[:])
+	return err == io.EOF
 }
 
 func (f *webFiles) remove(remote string, _ bool) error {

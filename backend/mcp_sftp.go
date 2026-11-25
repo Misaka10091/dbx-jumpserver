@@ -18,15 +18,16 @@ import (
 )
 
 const inlineFileLimit = 512 << 10
-const transferFileLimit = 8 << 20
+const mcpUploadFileLimit = 1 << 30
 const downloadFileLimit = 512 << 20
+const fileTransferTimeout = 4 * time.Minute
 
 type remoteFiles interface {
 	list(string) ([]object, error)
 	stat(string) (object, error)
 	readFile(string, int) ([]byte, error)
 	copyFile(string, io.Writer, int64) (int64, error)
-	writeFile(string, []byte, bool) error
+	writeFile(string, io.Reader, int64, bool) error
 	remove(string, bool) error
 }
 
@@ -44,8 +45,8 @@ func (s *session) runSFTP(ctx context.Context, tool string, args operationsArgs,
 		return nil, errors.New("文件编码必须为 utf8 或 base64")
 	}
 	timeout := 45 * time.Second
-	if tool == "sftp_download" {
-		timeout = 4 * time.Minute
+	if tool == "sftp_download" || tool == "sftp_upload" {
+		timeout = fileTransferTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -110,7 +111,7 @@ func (s *session) runSFTP(ctx context.Context, tool string, args operationsArgs,
 		if remote == "/" || len(data) > inlineFileLimit {
 			return nil, errors.New("请选择文件路径，并将单次写入控制在 512 KiB 以内")
 		}
-		return object{"bytes": len(data)}, files.writeFile(remote, data, args.Overwrite)
+		return object{"bytes": len(data)}, files.writeFile(remote, bytes.NewReader(data), int64(len(data)), args.Overwrite)
 	case "sftp_upload", "sftp_download":
 		if remote == "/" {
 			return nil, errors.New("请选择文件路径")
@@ -130,11 +131,11 @@ func (s *session) runSFTP(ctx context.Context, tool string, args operationsArgs,
 			if err != nil || !info.Mode().IsRegular() {
 				return nil, errors.New("只能上传普通文件")
 			}
-			data, err := readBounded(file, transferFileLimit)
-			if err != nil {
-				return nil, err
+			size := info.Size()
+			if size < 0 || size > mcpUploadFileLimit {
+				return nil, errors.New("MCP 单文件上传上限为 1 GiB")
 			}
-			return object{"bytes": len(data)}, files.writeFile(remote, data, args.Overwrite)
+			return object{"bytes": size}, files.writeFile(remote, file, size, args.Overwrite)
 		}
 		count, err := saveDownload(root, args.LocalPath, func(writer io.Writer) (int64, error) {
 			return files.copyFile(remote, writer, downloadFileLimit)
@@ -186,17 +187,6 @@ func saveDownload(root *os.Root, name string, download func(io.Writer) (int64, e
 		return 0, errors.New("无法提交下载文件，目标已存在或本机文件系统不支持")
 	}
 	return count, nil
-}
-
-func readBounded(reader io.Reader, limit int) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(reader, int64(limit)+1))
-	if err != nil {
-		return nil, errors.New("读取文件失败")
-	}
-	if len(data) > limit {
-		return nil, errors.New("文件超过此工具的传输上限")
-	}
-	return data, nil
 }
 
 type nativeFiles struct{ client *sftp.Client }
@@ -251,7 +241,7 @@ func (f *nativeFiles) copyFile(remote string, writer io.Writer, limit int64) (in
 	return count, nil
 }
 
-func (f *nativeFiles) writeFile(remote string, data []byte, overwrite bool) error {
+func (f *nativeFiles) writeFile(remote string, reader io.Reader, size int64, overwrite bool) error {
 	key, err := randomUUID()
 	if err != nil {
 		return errors.New("无法创建上传标识")
@@ -262,9 +252,9 @@ func (f *nativeFiles) writeFile(remote string, data []byte, overwrite bool) erro
 		return errors.New("SFTP 无法创建临时上传文件")
 	}
 	defer func() { _ = f.client.Remove(tmp) }()
-	_, writeErr := file.Write(data)
+	count, writeErr := io.Copy(file, io.LimitReader(reader, size+1))
 	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil {
+	if writeErr != nil || closeErr != nil || count != size {
 		return errors.New("SFTP 写入未完成")
 	}
 	if overwrite {

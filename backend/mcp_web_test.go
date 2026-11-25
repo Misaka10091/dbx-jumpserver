@@ -67,7 +67,7 @@ func TestMCPRelaysTerminalInputOnlyForEnabledSavedConnection(t *testing.T) {
 
 func TestWebFilesUseAuthorizedKoKoChannel(t *testing.T) {
 	cookie := &http.Cookie{Name: "jms_sessionid", Value: "web-test", Path: "/"}
-	payload := bytes.Repeat([]byte("a"), (512<<10)+13)
+	payload := bytes.Repeat([]byte("a"), (9<<20)+13)
 	upgrader := websocket.Upgrader{Subprotocols: []string{"JMS-KOKO"}}
 	var transferred atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,15 +215,44 @@ func TestWebFilesUseAuthorizedKoKoChannel(t *testing.T) {
 	if _, err := root.Stat("truncated.jar"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("truncated download left a destination file")
 	}
-	if err := files.writeFile("/new.txt", payload, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := files.writeFile("/fixture.txt", payload, false); err == nil {
+	if err := files.writeFile("/fixture.txt", bytes.NewReader(payload), int64(len(payload)), false); err == nil {
 		t.Fatal("upload unexpectedly allowed overwriting a listed file")
 	}
 	t.Setenv("DBX_PLUGIN_DATA_DIR", t.TempDir())
 	plugin := newPlugin()
 	plugin.sessions["workbench"] = &session{client: client, terminalWeb: client}
+	transfers, err := openTransfers("upload.jar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transfers.Close()
+	if err := transfers.WriteFile("upload.jar", payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	uploadArgs := operationsArgs{
+		sshSelection: sshSelection{OrgID: "org", AssetID: "asset", AccountID: "svc"},
+		LocalPath:    "upload.jar", RemotePath: "/new.txt",
+	}
+	s := plugin.sessions["workbench"]
+	uploaded, err := s.runSFTP(ctx, "sftp_upload", uploadArgs, nil)
+	if err != nil || uploaded.(object)["bytes"] != int64(len(payload)) {
+		t.Fatalf("MCP upload: %v %v", uploaded, err)
+	}
+	tooLarge, err := transfers.OpenFile("too-large.jar", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	truncateErr := tooLarge.Truncate(mcpUploadFileLimit + 1)
+	if err := errors.Join(truncateErr, tooLarge.Close()); err != nil {
+		t.Fatal(err)
+	}
+	uploadArgs.LocalPath = "too-large.jar"
+	if _, err := s.runSFTP(ctx, "sftp_upload", uploadArgs, nil); err == nil || err.Error() != "MCP 单文件上传上限为 1 GiB" {
+		t.Fatalf("MCP upload limit: %v", err)
+	}
+	if err := errors.Join(transfers.Remove("upload.jar"), transfers.Remove("too-large.jar")); err != nil {
+		t.Fatal(err)
+	}
 	call := func(method string, args object) (object, error) {
 		args["connectionId"], args["orgId"], args["assetId"], args["accountId"] = "workbench", "org", "asset", "svc"
 		raw, err := json.Marshal(args)

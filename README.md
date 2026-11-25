@@ -16,7 +16,7 @@
 
 账号密码方式使用 KoKo Web 终端。AccessKey 默认使用 JumpServer 为选定资产公布的 KoKo 原生 SSH 网关，要求客户端能访问该端口，首次连接需核对主机密钥指纹。内网或 VPN 部署可以填写管理员提供的备用 SSH 主机、端口和指纹。如果网关端口无法完成 SSH 握手，在连接设置中启用 **AccessKey 模式使用网页终端**，同时填写同一个 JumpServer 用户的网页账号密码。此模式用 AccessKey 签名读取 API，SSH 和 SFTP 通过登录后的 KoKo 网页会话运行。
 
-SSH 和 SFTP 模式提供与 DBX SSH 插件同名的 16 项工具。运行命令需要完全访问权限，文件写入、下载到本机、关闭终端和删除已知主机指纹需要写入权限。`ssh_terminal_input` 和 `ssh_close` 作用于同一资产和账号已打开的 DBX 终端。`ssh_exec_sudo` 依赖目标支持非交互式 `sudo -n`。后台任务由插件进程管理，最长 120 秒。SFTP 上传和下载使用插件数据目录下的 `transfers/`。单文件上传上限 8 MiB，下载上限 512 MiB。SFTP 目录和传输权限由 JumpServer 的资产平台与账号策略决定。下载流式写入磁盘，完成后保存为目标文件名，禁止覆盖本机同名文件。
+SSH 和 SFTP 模式提供与 DBX SSH 插件同名的 16 项工具。运行命令需要完全访问权限，文件写入、下载到本机、关闭终端和删除已知主机指纹需要写入权限。`ssh_terminal_input` 和 `ssh_close` 作用于同一资产和账号已打开的 DBX 终端。`ssh_exec_sudo` 依赖目标支持非交互式 `sudo -n`。后台任务由插件进程管理，最长 120 秒。SFTP 上传和下载使用插件数据目录下的 `transfers/`。MCP 单文件流式上传上限为 1 GiB，桌面文件管理器上传上限为 8 MiB，下载上限为 512 MiB。MCP 上传还受客户端超时和服务器策略约束。SFTP 目录和传输权限由 JumpServer 的资产平台与账号策略决定。下载流式写入磁盘，完成后保存为目标文件名，禁止覆盖本机同名文件。
 
 需要交互验证时，请在 DBX 桌面端先建立账号密码会话。SSO、网页登录审批和额外人工挑战仍按 JumpServer 的登录要求完成。
 
@@ -48,8 +48,8 @@ pnpm run package
 当前平台生成的候选包，例如 Apple Silicon：
 
 ```text
-dist/io.github.misaka10091.jumpserver-0.2.12-darwin-arm64.dbxp
-dist/io.github.misaka10091.jumpserver-0.2.12-darwin-arm64.artifact.json
+dist/io.github.misaka10091.jumpserver-0.2.13-darwin-arm64.dbxp
+dist/io.github.misaka10091.jumpserver-0.2.13-darwin-arm64.artifact.json
 ```
 
 这是官方插件 CLI 生成的**未签名**候选包。为自己构建的包可通过 DBX **插件中心 → 设置 → 安装 .dbxp** 安装，需使用对应系统和架构的构建产物。

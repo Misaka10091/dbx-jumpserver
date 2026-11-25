@@ -12,6 +12,7 @@ import (
 )
 
 const workbenchChunk = 512 << 10
+const workbenchUploadLimit = 8 << 20
 
 type workbenchTransfer struct {
 	connection string
@@ -76,7 +77,7 @@ func (p *plugin) handleWorkbenchFiles(ctx context.Context, method string, raw js
 		if !validTarget(in.sshSelection) || !validSFTPPath(in.RemotePath) || in.RemotePath == "/" {
 			return nil, errors.New("请选择授权的资产、账号和文件路径")
 		}
-		if !download && (in.Size < 0 || in.Size > transferFileLimit) {
+		if !download && (in.Size < 0 || in.Size > workbenchUploadLimit) {
 			return nil, errors.New("单个上传文件上限为 8 MiB")
 		}
 		if len(p.transfers) >= 4 {
