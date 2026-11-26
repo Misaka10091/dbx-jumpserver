@@ -13,3 +13,7 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
+
+ui/vendor/
+
+.DS_Store
