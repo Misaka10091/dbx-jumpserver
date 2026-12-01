@@ -6,7 +6,7 @@
 >
 > 克隆：`git clone https://github.com/Misaka10091/dbx-jumpserver.git`
 
-> **状态：`0.1.5` 候选版，尚未发布到 DBX 商店。** 当前产物是未签名候选包，正式安装需要经过 DBX Store 或私有插件仓库的签名流程。
+> **状态：`0.1.2` 候选版，尚未发布到 DBX 商店。** 当前产物是未签名候选包，正式安装需要经过 DBX Store 或私有插件仓库的签名流程。
 
 ## 功能
 
@@ -38,8 +38,8 @@ pnpm run package
 当前生成的 Windows x64 候选包：
 
 ```text
-dist/io.github.misaka10091.jumpserver-0.1.5-windows-x64.dbxp
-dist/io.github.misaka10091.jumpserver-0.1.5-windows-x64.artifact.json
+dist/io.github.misaka10091.jumpserver-0.1.2-windows-x64.dbxp
+dist/io.github.misaka10091.jumpserver-0.1.2-windows-x64.artifact.json
 ```
 
 这是官方插件 CLI 生成的**未签名**候选包。正式 DBX 会校验安装包签名，不能直接当作商店已签名插件安装。macOS / Linux 需要在对应平台重新打包。
@@ -49,8 +49,8 @@ dist/io.github.misaka10091.jumpserver-0.1.5-windows-x64.artifact.json
 推送与 `manifest.json` 版本一致的 tag 即会触发 `.github/workflows/plugin-release.yml`：
 
 ```bash
-git tag v0.1.5
-git push origin v0.1.5
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 工作流会先创建 GitHub Release，再调用 DBX 官方 reusable workflow 构建并上传：

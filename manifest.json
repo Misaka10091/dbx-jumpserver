@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.misaka10091.jumpserver",
   "name": "JumpServer",
-  "version": "0.1.5",
+  "version": "0.1.2",
   "publisher": "dbx-jumpserver",
   "description": "获取 JumpServer 临时连接凭证，一键填入 DBX 数据库连接表单。",
   "icon": "assets/plugin.svg",
