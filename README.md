@@ -18,6 +18,24 @@
 - **支持数据库**：MySQL / MariaDB、PostgreSQL、SQL Server。MariaDB 映射为 DBX 的 MySQL 连接。
 - **凭证不落地到配置**：AccessKey 和 AccessKey Secret 保存在 DBX Secret Store；临时密码不会写入工作台配置存储。
 
+## 兼容的 JumpServer 版本
+
+| JumpServer 版本 | 支持情况 | 说明 |
+| --- | --- | --- |
+| **v4.10.x（社区版，实测 v4.10.22）** | ✅ 已验证 | 现代路由 `/perms/users/<用户ID>/assets/`；账号取资产详情的 `permed_accounts`；令牌密钥在响应 `value`；代理端口走 `magnus_port`（v4.10.19 起统一 5525） |
+| **v3.10.24（社区版，实测）** | ✅ 已验证 | 与 v4 共用现代路由与令牌格式；账号按 `alias`（账号名）匹配；代理端口使用 `mysql_port` / `postgresql_port` / `sqlserver_port` 等按协议字段 |
+| v3.10.x（3.10.21 等同系列） | ✅ 预期兼容 | 接口契约与 v3.10.24 一致 |
+| 旧版 v3（≤3.8） | ⚠️ 保留兼容路径 | 使用 `/perms/users/assets/`、`system-users` 与旧令牌格式，未在当前测试环境实测 |
+| v2.x | ⚠️ 未验证 | 可能缺少组织/端点接口 |
+
+使用前提与限制：
+
+- 需要有数据库代理（magnus）且 `terminal/endpoints/smart/` 可用；容器里没有 `jms_magnus` 时令牌能创建但连不上库。
+- 应用发布（`application`）仅 xpack 支持；社区版只能选普通资产。
+- 手动输入账号（`@INPUT`）需要在资产授权里显式勾选；仅授权“所有账号”（`@ALL`）不包含手动输入。
+- 令牌有效期由服务端 `CONNECTION_TOKEN_ONETIME_EXPIRATION` 控制（默认 300 秒），插件里的“令牌有效期”配置在 v3.10.24+/v4 上不生效。
+- 支持的数据库协议：MySQL / MariaDB、PostgreSQL、SQL Server。
+
 ## 安装
 
 ### 开发环境
