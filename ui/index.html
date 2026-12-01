@@ -21,11 +21,14 @@
       </section>
       <section aria-labelledby="source-heading">
         <div class="section-title"><span>2</span><h2 id="source-heading">选择数据库</h2></div>
-        <div class="grid"><label>组织<select id="org" required><option value="">选择实际组织</option></select></label><label>资源类型<select id="kind"><option value="application">应用（我的应用）</option><option value="asset">普通资产</option></select></label></div>
+        <div class="grid"><label>组织<select id="org" required><option value="">选择实际组织</option></select></label><label>资源类型<select id="kind"><option value="asset">普通资产</option><option value="application">应用（我的应用）</option></select></label></div>
+        <div id="manual-org-row" class="search-row" hidden><label class="grow">手动输入组织 ID<input id="manual-org" placeholder="例如 00000000-0000-0000-0000-000000000002" maxlength="128" autocomplete="off"></label><button id="manual-org-apply" class="secondary" type="button">使用此组织</button></div>
         <div class="search-row"><label class="grow">搜索资源<input id="search" placeholder="按数据库名称搜索" maxlength="256" type="search"></label><button id="search-button" class="secondary" type="button">搜索</button></div>
         <label>数据库资源<select id="resource" required><option value="">先选择组织，再加载资源</option></select></label>
         <label>系统账号<select id="account" required><option value="">先选择数据库资源</option></select></label>
-        <p class="hint">支持 MySQL、MariaDB、PostgreSQL 和 SQL Server。找不到数据库时，请检查组织和“应用 / 资产”类型。</p>
+        <div id="manual-account-row" class="grid" hidden><label>数据库用户名<input id="manual-username" maxlength="128" autocomplete="off" placeholder="连接时临时输入"></label><label>数据库密码<input id="manual-password" type="password" maxlength="4096" autocomplete="new-password" placeholder="不保存，仅用于本次令牌"></label></div>
+        <p id="manual-account-hint" class="hint" hidden>该资产授权了“手动输入”账号：用户名和密码只用于本次签发令牌，不会保存到 DBX 配置。</p>
+        <p class="hint">支持 MySQL、MariaDB、PostgreSQL 和 SQL Server。找不到数据库时，请检查组织、资产授权和“应用 / 资产”类型；JumpServer v4 社区版没有应用发布接口，只能选普通资产。若系统账号为空且需要临时输入账号密码，请在 JumpServer 资产授权中勾选「手动输入」（@INPUT）；仅授权“所有账号”不会包含手动输入。</p>
       </section>
       <section aria-labelledby="target-heading">
         <div class="section-title"><span>3</span><h2 id="target-heading">填入 DBX 连接</h2></div>

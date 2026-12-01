@@ -2,13 +2,19 @@
 
 在 DBX 中获取 JumpServer 数据库临时凭证，并填入 DBX 数据库连接表单的插件。适合经常需要在多个 JumpServer 数据库之间切换、又不想反复复制临时用户名和密码的场景。
 
-> **状态：`0.1.1` 候选版，尚未发布到 DBX 商店。** 当前产物是未签名候选包，正式安装需要经过 DBX Store 或私有插件仓库的签名流程。
+> **源码仓库**：<https://github.com/Misaka10091/dbx-jumpserver.git>
+>
+> 克隆：`git clone https://github.com/Misaka10091/dbx-jumpserver.git`
+
+> **状态：`0.1.5` 候选版，尚未发布到 DBX 商店。** 当前产物是未签名候选包，正式安装需要经过 DBX Store 或私有插件仓库的签名流程。
 
 ## 功能
 
 - **多凭证配置**：一个 JumpServer 连接可以保存多组具名配置，分别记录组织、应用/资产、数据库、系统账号和目标 DBX 连接；支持另存、切换、重命名和删除，并恢复最后使用的配置。
 - **一键刷新并填入**：获取新的 `connection-token` 后，使用 DBX Host API 预填已保存连接的编辑表单。默认填入临时用户名和密码，填写数据库名或勾选更新地址后也会填入相应字段。新建连接通过本机 `dbx://` 链接打开表单。
-- **自动发现连接地址**：通过 JumpServer `terminal/endpoints/smart/` 读取 `host` 和 `magnus_listen_db_port`，不需要手动填写数据库代理主机或端口。
+- **自动发现连接地址**：通过 JumpServer `terminal/endpoints/smart/` 读取 `host` 和数据库代理端口（旧版 v3 的 `magnus_listen_db_port`；v3.10.24 的 `mysql_port` 等按协议字段；v4.10.19 起 Magnus 统一监听 5525，字段为 `magnus_port`），不需要手动填写数据库代理主机或端口。
+- **兼容 JumpServer v2/v3 与 v4**：连接时自动探测接口版本；v3.10.24+ 与 v4 共用现代路由（`/perms/users/<用户ID>/assets/`、资产详情的 `permed_accounts`），旧版 v3（≤3.8）走原有路由。详见 [JumpServer API 接入参考](docs/JUMPSERVER_API.md)。
+- **手动输入账号（@INPUT）**：资产授权里勾选“手动输入”时，工作台会显示数据库用户名/密码输入框，凭据只用于本次令牌，不写入配置。
 - **支持数据库**：MySQL / MariaDB、PostgreSQL、SQL Server。MariaDB 映射为 DBX 的 MySQL 连接。
 - **凭证不落地到配置**：AccessKey 和 AccessKey Secret 保存在 DBX Secret Store；临时密码不会写入工作台配置存储。
 
@@ -32,8 +38,8 @@ pnpm run package
 当前生成的 Windows x64 候选包：
 
 ```text
-dist/io.github.misaka10091.jumpserver-0.1.1-windows-x64.dbxp
-dist/io.github.misaka10091.jumpserver-0.1.1-windows-x64.artifact.json
+dist/io.github.misaka10091.jumpserver-0.1.5-windows-x64.dbxp
+dist/io.github.misaka10091.jumpserver-0.1.5-windows-x64.artifact.json
 ```
 
 这是官方插件 CLI 生成的**未签名**候选包。正式 DBX 会校验安装包签名，不能直接当作商店已签名插件安装。macOS / Linux 需要在对应平台重新打包。
@@ -43,8 +49,8 @@ dist/io.github.misaka10091.jumpserver-0.1.1-windows-x64.artifact.json
 推送与 `manifest.json` 版本一致的 tag 即会触发 `.github/workflows/plugin-release.yml`：
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.5
+git push origin v0.1.5
 ```
 
 工作流会先创建 GitHub Release，再调用 DBX 官方 reusable workflow 构建并上传：
@@ -59,9 +65,9 @@ tag 必须是 `v<manifest.version>`，不匹配会直接失败。Release 资产�
 
 1. 在 JumpServer 中创建个人 API Key，记录 **AccessKey ID** 和 **AccessKey Secret**。
 2. 在 DBX 新建连接，选择 **JumpServer 凭证服务**。
-3. 填写 JumpServer HTTPS 地址、AccessKey ID、AccessKey Secret；组织 ID 可留空，进入工作台后再选；令牌有效期默认 60 分钟。
+3. 填写 JumpServer HTTPS 地址、AccessKey ID、AccessKey Secret；组织 ID 可留空，进入工作台后再选；令牌有效期由 JumpServer 服务端控制（`CONNECTION_TOKEN_ONETIME_EXPIRATION`，默认 5 分钟，可在服务端调大）。
 4. 测试并连接该凭证服务，打开对应工作台。
-5. 选择实际组织、资源类型（应用或资产）、数据库和系统账号。
+5. 选择实际组织、资源类型（应用或资产；v4 社区版只有普通资产）、数据库和系统账号。
 6. 选择目标 DBX 连接，或保留“新建数据库连接”。
 7. 点击 **刷新并填入 DBX**，在打开的 DBX 连接表单中检查并保存。
 
@@ -88,7 +94,7 @@ tag 必须是 `v<manifest.version>`，不匹配会直接失败。Release 资产�
 | AccessKey ID | 是 | JumpServer 个人 API Key ID |
 | AccessKey Secret | 是 | JumpServer 个人 API Key Secret |
 | 初始组织 ID | 否 | 留空时在进入工作台后选择实际组织 |
-| 令牌有效期 | 是 | 默认 60 分钟，范围 1–1440 分钟 |
+| 令牌有效期 | 是 | 仅旧版 JumpServer 按此值申请；v3.10.24+/v4 由服务端 `CONNECTION_TOKEN_ONETIME_EXPIRATION` 控制，此值不生效 |
 
 数据库代理主机和端口不需要填写，由 `terminal/endpoints/smart/` 自动返回。
 
@@ -97,14 +103,15 @@ tag 必须是 `v<manifest.version>`，不匹配会直接失败。Release 资产�
 ```text
 DBX 工作台
   → Go Sidecar 调用 JumpServer API
-  → 读取组织、应用/资产、系统账号
-  → terminal/endpoints/smart/ 获取 host + magnus_listen_db_port
+  → 探测接口版本（旧 v3 的 /perms/users/assets/ 是否注册）
+  → 读取组织、应用/资产、系统账号（v3.10.24+/v4 为资产详情的 permed_accounts）
+  → terminal/endpoints/smart/ 获取 host + 数据库代理端口
   → 创建 connection-token
   → 已保存连接通过 Host API 打开编辑草稿，新建连接通过本机 dbx://connection/new 打开表单
   → 用户检查并保存
 ```
 
-数据库代理登录使用 `connection-token` 响应的原始 `id` 作为用户名，使用对应 `secret` 作为密码，不添加 `JMS-` 前缀。
+数据库代理登录使用 `connection-token` 响应的原始 `id` 作为用户名，密码取令牌密钥：旧版 v3 由插件生成并随请求提交，v3.10.24+/v4 由服务端生成并在响应的 `value` 字段返回；两者都不添加 `JMS-` 前缀。账号字段统一提交 `permed_accounts[].alias`（v3.10.24 为账号名，v4 为账号 UUID）。
 
 ### 关于 DBX 插件 API
 
@@ -115,11 +122,12 @@ DBX 工作台使用 `sandbox="allow-scripts"`，不放开原生表单提交，�
 ## 兼容与限制
 
 - 插件声明 Host API 1.5。DBX 桌面版 v0.6.72 起，主窗口工作台可以预填已保存连接的编辑草稿。
-- JumpServer 需要提供可用的数据库代理及 `terminal/endpoints/smart/` 接口。
-- 当前适配 JumpServer v2 兼容接口的 `system_user` / `application` / `asset` 模型；仅提供 `account` 模型的新版本需要单独适配。
+- JumpServer 需要提供可用的数据库代理（magnus 组件）及 `terminal/endpoints/smart/` 接口；容器列表里没有 magnus 时令牌可以创建但无法连库。
+- **v3.10.24+/v4 自动适配**：两者共用 `/perms/users/<用户ID>/assets/` 路由与 `permed_accounts` 账号列表，令牌请求体为 `{asset, account, protocol, ...}`，密钥在响应 `value` 中；账号字段传 `alias`（v3.10.24 为账号名，v4 为账号 UUID）。旧版 v3（≤3.8）仍走原路由与 `system_user` 令牌格式。社区版（未启用 xpack）没有应用发布接口，资源类型会自动锁定为普通资产。
+- **手动输入账号需要授权**：只有当资产授权里包含“手动输入”（`@INPUT`）时才会出现该账号；仅授权“所有账号”（`@ALL`）不包含手动输入。
 - 自动预填新建连接需要 Sidecar 和 DBX 桌面版运行在同一台电脑。Web / Docker 部署可用 **获取参数** 手动填入。
 - 预填支持 DBX 内置 MySQL、PostgreSQL 和 SQL Server 的字段模式连接。可用字段由 DBX 根据目标连接判断。
-- 尚未使用真实 JumpServer 凭据做完整端到端验证，也未在已签名安装的 DBX 客户端中完成最终验证。
+- 已在真实 JumpServer v3.10.24 与 v4.10.22 实例上验证认证、组织、资源列表、账号列表、手动输入（@INPUT）和连接令牌创建；数据库代理的实际登录还需目标环境放行代理端口后确认。
 
 ## 安全说明
 
@@ -134,14 +142,17 @@ DBX 工作台使用 `sandbox="allow-scripts"`，不放开原生表单提交，�
 | 现象 | 排查方向 |
 | --- | --- |
 | 401 / `Invalid signature` | 检查 AccessKey、Secret 是否正确；本机时间是否准确。请求使用 UTC 的 GMT 日期并对实际查询串签名。 |
+| 报错里的接口“服务端没有该接口” | 该 JumpServer 未注册这条路由（常见于 v3/v4 差异）。报错现在会带上 `方法 + 路径`，可据此确认是哪一步；插件已自动探测 v4，若仍出现请反馈版本。 |
 | 资源列表为空 | 切换实际组织；确认数据库在“我的应用”还是普通资产中，并检查该用户授权。 |
-| 系统账号为空 | 检查账号授权，以及账号协议是否为 MySQL / MariaDB / PostgreSQL / SQL Server。 |
+| 组织列表为空 | 插件会依次尝试 workbench_orgs、console_orgs/audit_orgs、组织接口和 org_roles（JumpServer v4.10.x 只返回组织 UUID，插件会逐个解析名称），并把已配置的初始组织加入列表；仍为空时可在工作台“手动输入组织 ID”继续，同时确认 API Key 用户已加入至少一个组织。 |
+| 系统账号为空 | 检查账号授权，以及账号协议是否为 MySQL / MariaDB / PostgreSQL / SQL Server。资产本身没有账号时列表为空（`@ALL` 不会展开出手动输入）。 |
+| 需要临时输入数据库账号密码 | 在 JumpServer 资产授权中添加“手动输入”（`@INPUT`）；刷新工作台后选择“手动输入”账号即可填写。 |
 | 凭证服务未连接 | 先在 DBX 连接树连接“JumpServer 凭证服务”，再打开或重新加载工作台。 |
 | 新建连接表单没有打开 | 检查本机是否注册了 `dbx://` 协议处理器。也可使用“获取参数”手动填入。 |
 | DBX 提示先关闭连接窗口 | 处理完当前编辑表单，再回到插件重试。 |
-| smart 接口没有返回地址或端口 | 检查 JumpServer 数据库代理、应用路由和协议；插件使用 `magnus_listen_db_port`，不会使用 HTTP / SSH 端口。 |
-| 提示令牌已过期或时间格式不支持 | 两种错误会分别提示。先检查系统时间，再确认响应时间是否带时区；支持 ISO 8601 和 JumpServer v2 的 `YYYY/MM/DD HH:mm:ss +0800`。 |
-| 令牌生成但数据库登录失败 | 核对自动发现的代理地址、协议、令牌有效期和部署的数据库代理认证方式。用户名应为令牌原始 `id`，密码为对应 `secret`。 |
+| smart 接口没有返回地址或端口 | 检查 JumpServer 数据库代理、应用路由和协议；端口查找链为 `magnus_listen_db_port` → `magnus_port` → `<protocol>_port`（如 `mysql_port`），不会使用 HTTP / SSH 端口。 |
+| 提示令牌已过期或时间格式不支持 | 两种错误会分别提示。先检查系统时间，再确认响应时间是否带时区；支持 ISO 8601 和 JumpServer v2/v4 的 `YYYY/MM/DD HH:mm:ss +0800`。 |
+| 令牌生成但数据库登录失败 | 核对自动发现的代理地址、协议、防火墙是否放行代理端口。用户名应为令牌原始 `id`；旧版 v3 密码为插件生成的 `secret`，v3.10.24+/v4 为响应 `value`。令牌有效期由服务端设置决定，与插件里的“令牌有效期”配置无关。 |
 | 提示数据库类型不匹配 | 目标 DBX 连接的数据库类型必须与 JumpServer 系统账号协议一致。 |
 | 已保存连接的字段无法预填 | 检查是否在支持 Host API 1.5 的 DBX 桌面主窗口，以及目标是否为字段模式连接。也可使用“获取参数”手动填入。 |
 | 点击按钮无反应 | 使用当前 0.1.x 版本并重新打开工作台。旧版依赖原生表单提交，会被 DBX 沙箱拦截。 |

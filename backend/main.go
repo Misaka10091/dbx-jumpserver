@@ -13,12 +13,13 @@ import (
 )
 
 const pluginID = "io.github.misaka10091.jumpserver"
-const version = "0.1.1"
+const version = "0.1.5"
 
 type session struct {
 	client        *jmsClient
 	username      string
 	expireMinutes int
+	orgID         string
 }
 
 type plugin struct {
@@ -69,7 +70,11 @@ func parseSession(raw json.RawMessage) (string, *session, error) {
 	}
 	// Ignore legacy username_template values saved by older plugin versions.
 	// Database proxy credentials always use the raw ConnectionToken ID.
-	return c.ID, &session{client: client, expireMinutes: minutes}, nil
+	orgID := text(c.Config["org_id"])
+	if !safeID.MatchString(orgID) {
+		orgID = ""
+	}
+	return c.ID, &session{client: client, expireMinutes: minutes, orgID: orgID}, nil
 }
 
 func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -85,6 +90,7 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
+		s.client.detectAPIVersion(ctx, text(in.Connection.Config["org_id"]))
 		s.username = text(profile["username"])
 		if method == "connection/connect" {
 			p.mu.Lock()
@@ -131,43 +137,46 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
-		orgs := []object{}
-		if list, ok := profile["workbench_orgs"].([]any); ok {
-			for _, v := range list {
-				m := asObject(v)
-				if m != nil {
-					orgs = append(orgs, object{"id": text(m["id"]), "name": text(m["name"])})
-				}
-			}
-		}
-		return object{"username": s.username, "organizations": orgs, "expireMinutes": s.expireMinutes}, nil
+		s.client.detectAPIVersion(ctx, s.orgID)
+		orgs := s.organizations(ctx, profile)
+		return object{"username": s.username, "organizations": orgs, "expireMinutes": s.expireMinutes,
+			"apiVersion": apiVersion(s.client.v4), "applicationSupported": !s.client.v4}, nil
 	case "jumpserver/resources", "jumpserver/accounts":
 		if !safeID.MatchString(in.OrgID) {
 			return nil, errors.New("请先选择实际组织")
 		}
-		path, err := resourcePath(in.Kind)
-		if err != nil {
-			return nil, err
-		}
 		if len(in.Search) > 256 {
 			return nil, errors.New("搜索关键词过长")
 		}
-		query := urlValues(in.Search)
+		var rows []object
+		dbProtocol := ""
 		if method == "jumpserver/accounts" {
 			if !safeID.MatchString(in.ResourceID) {
 				return nil, errors.New("请先选择数据库资源")
 			}
-			path += in.ResourceID + "/system-users/"
-		}
-		rows, err := s.client.list(ctx, path, in.OrgID, query)
-		if err != nil {
-			return nil, err
+			accounts, protocols, err := s.client.accounts(ctx, in.OrgID, in.Kind, in.ResourceID)
+			if err != nil {
+				return nil, err
+			}
+			rows, dbProtocol = accounts, databaseProtocol(protocols)
+		} else {
+			path, err := s.client.resourcePath(in.Kind)
+			if err != nil {
+				return nil, err
+			}
+			rows, err = s.client.list(ctx, path, in.OrgID, urlValues(in.Search))
+			if err != nil {
+				return nil, err
+			}
 		}
 		items := []object{}
 		for _, r := range rows {
 			protocol := text(r["protocol"])
 			if protocol == "" {
-				protocol = text(r["type"])
+				protocol = dbProtocol
+			}
+			if protocol == "" {
+				protocol = enumValue(r["type"])
 			}
 			if method == "jumpserver/accounts" && dbType(protocol) == "" {
 				continue
@@ -182,7 +191,7 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 			if name == "" {
 				name = text(r["username"])
 			}
-			items = append(items, object{"id": text(r["id"]), "name": name, "protocol": protocol, "username": text(r["username"]), "database": text(asObject(r["attrs"])["database"])})
+			items = append(items, object{"id": text(r["id"]), "alias": text(r["alias"]), "name": name, "protocol": protocol, "username": text(r["username"]), "database": text(asObject(r["attrs"])["database"])})
 		}
 		return object{"items": items}, nil
 	case "jumpserver/fill", "jumpserver/credentials":
@@ -218,6 +227,106 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 }
 
 var errMethod = errors.New("不支持的方法")
+
+func apiVersion(v4 bool) int {
+	if v4 {
+		return 4
+	}
+	return 3
+}
+
+// maxResolvedOrgs bounds how many org_roles UUIDs are resolved through the
+// current-organization endpoint so large role sets stay responsive.
+const maxResolvedOrgs = 20
+
+// organizations assembles the organization picker data across JumpServer
+// versions: v2/v3 embed workbench_orgs in the profile, some v4 builds expose
+// console_orgs/audit_orgs, and others only expose bare org_roles UUIDs that
+// must be resolved through the current-organization endpoint.
+func (s *session) organizations(ctx context.Context, profile object) []object {
+	orgs := []object{}
+	seen := map[string]bool{}
+	add := func(id, name string) {
+		if id == "" || seen[id] {
+			return
+		}
+		if name == "" {
+			name = id
+		}
+		seen[id] = true
+		orgs = append(orgs, object{"id": id, "name": name})
+	}
+	for _, key := range []string{"workbench_orgs", "console_orgs", "audit_orgs"} {
+		if list, ok := profile[key].([]any); ok {
+			for _, item := range list {
+				if m := asObject(item); m != nil {
+					add(text(m["id"]), text(m["name"]))
+				}
+			}
+		}
+	}
+	if len(orgs) == 0 {
+		if rows, err := s.client.orgs(ctx); err == nil {
+			for _, m := range rows {
+				add(text(m["id"]), text(m["name"]))
+			}
+		}
+	}
+	if len(orgs) == 0 {
+		if ids, ok := profile["org_roles"].([]any); ok {
+			ids2 := []string{}
+			for _, v := range ids {
+				if id := text(v); id != "" && !seen[id] {
+					ids2 = append(ids2, id)
+				}
+			}
+			resolve := ids2
+			if len(resolve) > maxResolvedOrgs {
+				resolve = resolve[:maxResolvedOrgs]
+			}
+			names := resolveOrgNames(ctx, s.client, resolve)
+			for _, id := range ids2 {
+				add(id, names[id])
+			}
+		}
+	}
+	// The configured initial organization was validated when connecting, so it
+	// stays selectable even when the server exposes no organization list.
+	if s.orgID != "" && !seen[s.orgID] {
+		name := ""
+		if resolved, err := s.client.orgName(ctx, s.orgID); err == nil {
+			name = resolved
+		}
+		add(s.orgID, name)
+	}
+	return orgs
+}
+
+// resolveOrgNames resolves organization names concurrently through
+// GET /orgs/orgs/current/ scoped by X-JMS-ORG; failures are tolerated.
+func resolveOrgNames(ctx context.Context, c *jmsClient, ids []string) map[string]string {
+	names := map[string]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 5)
+	for _, id := range ids {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			name, err := c.orgName(ctx, id)
+			if err != nil || name == "" {
+				return
+			}
+			mu.Lock()
+			names[id] = name
+			mu.Unlock()
+		}(id)
+	}
+	wg.Wait()
+	return names
+}
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
