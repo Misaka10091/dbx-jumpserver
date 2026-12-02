@@ -24,7 +24,10 @@ async function settled(dom) {
 }
 const remembered = { orgId: 'org-1', kind: 'application', resourceId: 'db-1', accountId: 'account-1', targetId: 'target-1', targetType: 'mysql', database: 'orders', updateEndpoint: false };
 async function mount({ store = new Map(), connectionId = 'service-1', resourceMissing = false, accountMissing = false,
-  fail, holdEdit, holdEditFields, connectionEditApi = true, editKeys = ['name', 'host', 'port', 'database', 'username', 'password'] } = {}) {
+  manualAccount = false,
+  fail, holdEdit, holdEditFields, connectionEditApi = true, editKeys = ['name', 'host', 'port', 'database', 'username', 'password'],
+  profileExtra = {},
+  organizations = [{ id: 'org-1', name: '研发组织' }, { id: 'org-2', name: '其他组织' }] } = {}) {
   const dom = new JSDOM(html, { runScripts: 'outside-only' });
   const calls = [];
   const bridge = {
@@ -50,9 +53,13 @@ async function mount({ store = new Map(), connectionId = 'service-1', resourceMi
     async invoke(method, params) {
       calls.push({ method, params });
       if (fail === method) throw new Error('服务暂时不可用');
-      if (method === 'jumpserver/profile') return { username: 'alice', organizations: [{ id: 'org-1', name: '研发组织' }, { id: 'org-2', name: '其他组织' }], expireMinutes: 60 };
+      if (method === 'jumpserver/profile') return { username: 'alice', organizations, expireMinutes: 60, ...profileExtra };
       if (method === 'jumpserver/resources') return { items: resourceMissing ? [] : [{ id: 'db-1', name: '<img src=x onerror=alert(1)>', protocol: 'mysql' }] };
-      if (method === 'jumpserver/accounts') return { items: accountMissing ? [] : [{ id: 'account-1', name: 'Read only', username: 'readonly', protocol: 'mysql' }] };
+      if (method === 'jumpserver/accounts') {
+        if (accountMissing) return { items: [] };
+        if (manualAccount) return { items: [{ id: 'account-input', alias: '@INPUT', name: '@INPUT', username: '@INPUT', protocol: 'mysql' }] };
+        return { items: [{ id: 'account-1', name: 'Read only', username: 'readonly', protocol: 'mysql' }] };
+      }
       if (method === 'jumpserver/fill') return { opened: true, expiresAt: '2030-01-01T00:00:00Z', message: '已请求打开 DBX 连接表单' };
       if (method === 'jumpserver/credentials') return { host: 'proxy.test', port: 33061, username: 'token-id-for-test', password: 'temporary-password', database: params.database, expiresAt: '2030-01-01T00:00:00Z' };
       throw new Error(`Unexpected method: ${method}`);
@@ -112,6 +119,51 @@ for (const missing of ['resourceMissing', 'accountMissing']) test(`does not reus
   const ui = await mount({ store: new Map([['binding:service-1', remembered]]), [missing]: true }); t.after(() => ui.dom.window.close());
   assert.equal(ui.$('fill').disabled, true);
   assert.equal(ui.$('account').value, '');
+});
+
+test('manual input accounts require a username and keep the password ephemeral', async (t) => {
+  const store = new Map();
+  const ui = await mount({ store, manualAccount: true }); t.after(() => ui.dom.window.close());
+  await chooseDatabase(ui);
+  assert.equal(ui.$('account').value, 'account-input');
+  assert.equal(ui.$('manual-account-row').hidden, false);
+  assert.equal(ui.$('fill').disabled, true, 'the manual username is required before minting');
+  const type = (id, value) => {
+    const el = ui.$(id); el.value = value;
+    el.dispatchEvent(new ui.dom.window.Event('input', { bubbles: true }));
+  };
+  type('manual-username', 'dba'); type('manual-password', 's3cret');
+  assert.equal(ui.$('fill').disabled, false);
+  ui.$('preview').click();
+  await waitFor(() => ui.calls.some((call) => call.method === 'jumpserver/credentials'));
+  await settled(ui.dom);
+  const call = ui.calls.find((item) => item.method === 'jumpserver/credentials');
+  assert.equal(call.params.inputUsername, 'dba');
+  assert.equal(call.params.inputSecret, 's3cret');
+  assert.equal(JSON.stringify(profileStore(store)).includes('s3cret'), false, 'the manual password must not be persisted');
+});
+
+test('switching away from a manual account clears the transient credentials', async (t) => {
+  const store = new Map();
+  const ui = await mount({ store, manualAccount: true }); t.after(() => ui.dom.window.close());
+  await chooseDatabase(ui);
+  ui.$('manual-username').value = 'dba';
+  ui.$('manual-username').dispatchEvent(new ui.dom.window.Event('input', { bubbles: true }));
+  ui.change('resource', ''); await settled(ui.dom);
+  assert.equal(ui.$('manual-account-row').hidden, true);
+  assert.equal(ui.$('manual-username').value, '');
+});
+
+test('a v4 server without application routes falls back to plain assets', async (t) => {
+  const ui = await mount({ store: new Map([['binding:service-1', remembered]]), profileExtra: { apiVersion: 4, applicationSupported: false } }); t.after(() => ui.dom.window.close());
+  const kind = ui.$('kind');
+  assert.equal(kind.value, 'asset');
+  assert.equal(kind.disabled, true);
+  assert.equal([...kind.options].find((option) => option.value === 'application').hidden, true);
+  assert.match(ui.$('status').textContent, /未开放应用发布接口/);
+  const resources = ui.calls.filter((call) => call.method === 'jumpserver/resources');
+  assert.ok(resources.length, 'resources must still load');
+  assert.equal(resources.at(-1).params.kind, 'asset');
 });
 
 test('organization changes clear stale resource/account/target choices', async (t) => {
@@ -317,6 +369,40 @@ test('missing authorization in a saved profile is reported without being reused'
   assert.equal(ui.$('account').value, '');
   assert.equal(ui.$('fill').disabled, true);
   assert.match(ui.$('status').textContent, /原系统账号已不可用/);
+});
+
+test('empty organization list offers manual organization ID entry', async (t) => {
+  const store = new Map();
+  const ui = await mount({ store, organizations: [] }); t.after(() => ui.dom.window.close());
+  assert.equal(ui.$('manual-org-row').hidden, false);
+  assert.match(ui.$('status').textContent, /手动输入组织 ID/);
+  ui.$('manual-org').value = 'not a valid id!';
+  ui.$('manual-org-apply').click();
+  await settled(ui.dom);
+  assert.match(ui.$('status').textContent, /组织 ID 格式无效/);
+  ui.$('manual-org').value = '00000000-0000-0000-0000-000000000002';
+  ui.$('manual-org-apply').click();
+  await settled(ui.dom);
+  assert.equal(ui.$('org').value, '00000000-0000-0000-0000-000000000002');
+  ui.change('resource', 'db-1'); await settled(ui.dom);
+  assert.equal(ui.$('account').value, 'account-1');
+  const saved = profileStore(store);
+  assert.equal(saved.profiles[0].selection.orgId, '00000000-0000-0000-0000-000000000002');
+  assert.equal(saved.profiles[0].selection.resourceId, 'db-1');
+});
+
+test('a saved manual organization survives reopening while the list stays empty', async (t) => {
+  const store = new Map([['profiles:v2:service-1', {
+    version: 2, activeId: 'manual-profile',
+    profiles: [{ id: 'manual-profile', name: '手动组织', selection: { ...remembered, orgId: '00000000-0000-0000-0000-000000000002' } }],
+  }]]);
+  const ui = await mount({ store, organizations: [] }); t.after(() => ui.dom.window.close());
+  assert.equal(ui.$('org').value, '00000000-0000-0000-0000-000000000002');
+  assert.equal(ui.$('manual-org-row').hidden, false);
+  assert.equal(ui.$('resource').value, 'db-1');
+  assert.equal(ui.$('account').value, 'account-1');
+  assert.equal(ui.calls.some((call) => call.method === 'jumpserver/resources'), true);
+  assert.doesNotMatch(ui.$('status').textContent, /原组织已不可用/);
 });
 
 test('context changes during field discovery stop the saved connection fill', async (t) => {

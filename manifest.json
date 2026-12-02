@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.misaka10091.jumpserver",
   "name": "JumpServer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "dbx-jumpserver",
   "description": "获取 JumpServer 临时连接凭证，一键填入 DBX 数据库连接表单。",
   "icon": "assets/plugin.svg",
@@ -27,7 +27,7 @@
         { "key": "access_key", "label": "AccessKey ID", "type": "password", "binding": "secret", "required": true },
         { "key": "secret_key", "label": "AccessKey Secret", "type": "password", "binding": "secret", "required": true },
         { "key": "org_id", "label": "初始组织 ID（可选）", "type": "text", "binding": "config", "description": "留空时用所有组织验证，进入工作台后选择实际组织。" },
-        { "key": "expire_minutes", "label": "令牌有效期（分钟）", "type": "number", "binding": "config", "default": 60 }
+        { "key": "expire_minutes", "label": "令牌有效期（分钟）", "type": "number", "binding": "config", "default": 60, "description": "仅旧版 JumpServer 按此值申请令牌有效期；v3.10.24+/v4 由服务端设置（CONNECTION_TOKEN_ONETIME_EXPIRATION）控制，此值不生效。" }
       ],
       "capabilities": ["test", "connect", "disconnect"],
       "workbench": "io.github.misaka10091.jumpserver.workbench"
