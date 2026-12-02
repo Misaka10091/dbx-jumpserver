@@ -2,10 +2,10 @@
   "name": "JumpServer",
   "description": "获取 JumpServer 临时连接凭证，一键填入 DBX 数据库连接表单。兼容 JumpServer v3.10.24 与 v4.10.x，支持组织/资产/账号选择、@INPUT 手动输入和多配置管理。",
   "icon": "assets/plugin.svg",
-  "tags": ["jumpserver", "database", "credentials"],
-  "permissions": ["host.storage", "host.connections:read", "host.connections:edit"],
+  "tags": ["jumpserver", "database", "credentials", "mysql", "postgresql", "sqlserver"],
+  "permissions": ["host.connections:read", "host.storage", "host.connections:edit"],
   "source": "https://github.com/gzwxh/dbx-jumpserver",
-  "homepage": "https://github.com/gzwxh/dbx-jumpserver",
+  "homepage": "https://github.com/Misaka10091/dbx-jumpserver",
   "license": "Apache-2.0",
-  "releaseNotes": "首个 DBX Store 候选版本：兼容 JumpServer v3.10.24 与 v4.10.x，支持组织/资产/账号选择、@INPUT 手动输入、数据库代理地址自动发现，以及多配置一键填入 DBX 连接。"
+  "releaseNotes": "兼容 JumpServer v3.10.24 与 v4.10.x：账号按 permed_accounts[].alias 提交，修复 v3.10.24 令牌创建；新增 @INPUT 手动输入、按协议回退代理端口（mysql_port 等）；令牌有效期改为服务端控制。"
 }
