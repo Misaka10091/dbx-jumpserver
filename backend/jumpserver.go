@@ -17,24 +17,69 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const allOrgs = "00000000-0000-0000-0000-000000000000"
 const maxBody = 8 << 20
+
+// aliasInput is the JumpServer alias for the "manual input" account.  When a
+// permission grants it, the token carries the end user's database username and
+// password instead of a stored account.
+const aliasInput = "@INPUT"
 
 var safeID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 type object = map[string]any
 
 type jmsClient struct {
+	inlineCaptcha bool
+	// 数据库和 SSH 两个页面会并发读取同一连接的接口版本。
+	apiMu  sync.RWMutex
 	base   *url.URL
 	ak, sk string
 	http   *http.Client
 	now    func() time.Time
+	// v4 drops the v3 user permission routes; probed once per session.
+	v4     bool
+	probed bool
+}
+
+type apiError struct {
+	method, path string
+	status       int
+	routeMissing bool
+}
+
+func (e *apiError) Error() string {
+	hint := "请检查请求参数及服务端版本"
+	switch e.status {
+	case 401:
+		hint = "请检查 AccessKey、Secret 及本机时间"
+	case 403:
+		hint = "当前用户无权限，请检查组织及资产授权"
+	case 404:
+		if e.routeMissing {
+			hint = "服务端没有该接口，JumpServer 版本可能不受支持"
+		} else {
+			hint = "资源不存在，请确认资产/应用类型及组织"
+		}
+	case 429:
+		hint = "请求过于频繁，请稍后重试"
+	}
+	return fmt.Sprintf("JumpServer %s /api/v1%s：HTTP %d：%s", e.method, e.path, e.status, hint)
 }
 
 func newClient(endpoint, ak, sk string) (*jmsClient, error) {
+	if strings.TrimSpace(ak) == "" || sk == "" || strings.ContainsAny(ak, "\r\n\"") {
+		return nil, errors.New("请填写 AccessKey ID 和 Secret")
+	}
+	return newClientWithAuth(endpoint, ak, sk)
+}
+
+func newClientWithAuth(endpoint, ak, sk string) (*jmsClient, error) {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("JumpServer 地址无效，请填写 HTTPS 地址")
@@ -51,9 +96,6 @@ func newClient(endpoint, ak, sk string) (*jmsClient, error) {
 		path = strings.TrimSuffix(path, "/api")
 	}
 	u.Path, u.RawPath = path+"/api/v1", ""
-	if strings.TrimSpace(ak) == "" || sk == "" || strings.ContainsAny(ak, "\r\n\"") {
-		return nil, errors.New("请填写 AccessKey ID 和 Secret")
-	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxConnsPerHost = 4
 	return &jmsClient{base: u, ak: ak, sk: sk, now: time.Now, http: &http.Client{
@@ -82,6 +124,10 @@ func signHeaders(req *http.Request, ak, sk, org string, now time.Time) {
 }
 
 func (c *jmsClient) request(ctx context.Context, method, path, org string, query url.Values, body any) (any, error) {
+	return c.requestWithOffset(ctx, method, path, org, query, body, nil)
+}
+
+func (c *jmsClient) requestWithOffset(ctx context.Context, method, path, org string, query url.Values, body any, offset *int) (any, error) {
 	u := *c.base
 	u.Path += path
 	u.RawQuery = query.Encode()
@@ -97,7 +143,24 @@ func (c *jmsClient) request(ctx context.Context, method, path, org string, query
 	if err != nil {
 		return nil, errors.New("无法创建 JumpServer 请求")
 	}
-	signHeaders(req, c.ak, c.sk, org, c.now())
+	if c.http.Jar == nil {
+		signHeaders(req, c.ak, c.sk, org, c.now())
+	} else {
+		req.Header.Set("Accept", "application/json")
+		if org == "" {
+			org = allOrgs
+		}
+		req.Header.Set("X-JMS-ORG", org)
+		if method != http.MethodGet {
+			for _, cookie := range c.http.Jar.Cookies(req.URL) {
+				if strings.HasSuffix(cookie.Name, "csrftoken") {
+					req.Header.Set("X-CSRFToken", cookie.Value)
+					break
+				}
+			}
+			req.Header.Set("Origin", c.base.Scheme+"://"+c.base.Host)
+		}
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -107,18 +170,23 @@ func (c *jmsClient) request(ctx context.Context, method, path, org string, query
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		hint := "请检查请求参数及服务端版本"
-		switch resp.StatusCode {
-		case 401:
-			hint = "请检查 AccessKey、Secret 及本机时间"
-		case 403:
-			hint = "当前用户无权限，请检查组织及资产授权"
-		case 404:
-			hint = "资源不存在，请确认资产/应用类型及组织"
-		case 429:
-			hint = "请求过于频繁，请稍后重试"
+		// The response body may hold credentials, so only its content type is
+		// inspected: Django answers an unregistered route with an HTML page
+		// while a REST route reports business errors as JSON.
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, &apiError{method: method, path: path, status: resp.StatusCode,
+			routeMissing: resp.StatusCode == 404 &&
+				!strings.Contains(resp.Header.Get("Content-Type"), "json") &&
+				bytes.Contains(snippet, []byte("<!DOCTYPE"))}
+	}
+	if offset != nil {
+		if value := resp.Header.Get("X-JMS-TREE-OFFSET"); value != "" {
+			next, err := strconv.Atoi(value)
+			if err != nil || next < 0 {
+				return nil, errors.New("JumpServer 资产树分页标记无效")
+			}
+			*offset = next
 		}
-		return nil, fmt.Errorf("JumpServer HTTP %d：%s", resp.StatusCode, hint)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(raw) > maxBody {
@@ -142,6 +210,15 @@ func urlValues(search string) url.Values {
 }
 func text(v any) string     { s, _ := v.(string); return s }
 func asObject(v any) object { m, _ := v.(map[string]any); return m }
+
+// enumValue reads a choice field that JumpServer v4 serializes as
+// {"value": "mysql", "label": "MySQL"} instead of the bare v3 string.
+func enumValue(v any) string {
+	if m := asObject(v); m != nil {
+		return text(m["value"])
+	}
+	return text(v)
+}
 func number(v any) int {
 	switch n := v.(type) {
 	case json.Number:
@@ -167,6 +244,79 @@ func (c *jmsClient) profile(ctx context.Context, org string) (object, error) {
 		return nil, errors.New("用户信息格式异常")
 	}
 	return m, nil
+}
+
+func (c *jmsClient) usesModernAPI() bool {
+	c.apiMu.RLock()
+	defer c.apiMu.RUnlock()
+	return c.v4
+}
+
+// 旧接口返回 404 时使用 v3.10 和 v4 的资产接口。权限或网络错误不改变版本判断。
+func (c *jmsClient) detectAPIVersion(ctx context.Context, org string) {
+	c.apiMu.Lock()
+	defer c.apiMu.Unlock()
+	if c.probed {
+		return
+	}
+	_, err := c.request(ctx, "GET", legacyAssets, org, url.Values{"limit": {"1"}, "offset": {"0"}}, nil)
+	var apiErr *apiError
+	if err == nil {
+		c.probed = true
+		return
+	}
+	if errors.As(err, &apiErr) && apiErr.status == 404 {
+		c.v4 = true
+		c.probed = true
+	}
+}
+
+// orgs lists the organizations the AccessKey user can see. Newer JumpServer
+// versions may omit workbench_orgs from /users/profile/, so the organization
+// endpoint is queried as a fallback for the workbench selector.
+func (c *jmsClient) orgs(ctx context.Context) ([]object, error) {
+	rows, err := c.list(ctx, "/orgs/orgs/", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	items := []object{}
+	for _, r := range rows {
+		id := text(r["id"])
+		if id == "" {
+			continue
+		}
+		name := text(r["name"])
+		if name == "" {
+			name = id
+		}
+		items = append(items, object{"id": id, "name": name})
+	}
+	return items, nil
+}
+
+// orgName resolves a single organization through the current-organization
+// endpoint, which is available on JumpServer versions that no longer embed a
+// full organization list in the user profile.
+func (c *jmsClient) orgName(ctx context.Context, orgID string) (string, error) {
+	if !safeID.MatchString(orgID) {
+		return "", errors.New("组织 ID 无效")
+	}
+	v, err := c.request(ctx, "GET", "/orgs/orgs/current/", orgID, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	m := asObject(v)
+	if m == nil {
+		return "", errors.New("组织信息格式异常")
+	}
+	if id := text(m["id"]); id != "" && id != orgID {
+		return "", errors.New("组织信息不匹配")
+	}
+	name := text(m["name"])
+	if name == "" {
+		return "", errors.New("组织缺少名称")
+	}
+	return name, nil
 }
 
 func (c *jmsClient) list(ctx context.Context, path, org string, query url.Values) ([]object, error) {
@@ -230,14 +380,81 @@ func (c *jmsClient) list(ctx context.Context, path, org string, query url.Values
 	return nil, errors.New("资源数量超出上限，请缩小搜索范围")
 }
 
-func resourcePath(kind string) (string, error) {
+func (c *jmsClient) resourcePath(kind string) (string, error) {
+	modern := c.usesModernAPI()
 	switch kind {
 	case "application":
+		if modern {
+			return "", errors.New("该 JumpServer 未开放应用发布接口（需 xpack），请改用普通资产")
+		}
 		return "/perms/users/applications/", nil
 	case "asset":
-		return "/perms/users/assets/", nil
+		if !modern {
+			return legacyAssets, nil
+		}
+		// JumpServer 对本人 UUID 也检查 view_userassets，self 才按“我的资产”授权。
+		return ownAssets, nil
 	}
 	return "", errors.New("资源类型必须为 application 或 asset")
+}
+
+// accounts lists the accounts usable on a resource together with its database
+// protocols.  Legacy v3 (≤3.8) returns them from the system-user route;
+// v3.10.24+ and v4 both embed permission-filtered lists in the asset detail
+// (`permed_accounts` / `permed_protocols`).
+func (c *jmsClient) accounts(ctx context.Context, org, kind, resourceID string) ([]object, []string, error) {
+	base, err := c.resourcePath(kind)
+	if err != nil {
+		return nil, nil, err
+	}
+	if base != ownAssets {
+		rows, err := c.list(ctx, base+resourceID+"/system-users/", org, nil)
+		return rows, nil, err
+	}
+	if !safeID.MatchString(resourceID) {
+		return nil, nil, errors.New("请先选择组织、资源和系统账号")
+	}
+	v, err := c.request(ctx, "GET", base+resourceID+"/", org, nil, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	detail := asObject(v)
+	if detail == nil {
+		return nil, nil, errors.New("资源详情格式异常")
+	}
+	protocols := []string{}
+	for _, row := range asList(detail["permed_protocols"]) {
+		if name := text(asObject(row)["name"]); name != "" {
+			protocols = append(protocols, name)
+		}
+	}
+	items := []object{}
+	for _, row := range asList(detail["permed_accounts"]) {
+		m := asObject(row)
+		if m == nil || !permitted(m["actions"]) {
+			continue
+		}
+		// alias is what the connection-token API matches on: the account name
+		// on v3.10.24 and the account UUID on v4.
+		items = append(items, object{"id": text(m["id"]), "alias": text(m["alias"]), "name": text(m["name"]), "username": text(m["username"]), "protocol": ""})
+	}
+	return items, protocols, nil
+}
+
+func asList(v any) []any {
+	rows, _ := v.([]any)
+	return rows
+}
+
+// permitted reports whether a v4 permed account grants an interactive connect.
+func permitted(actions any) bool {
+	for _, row := range asList(actions) {
+		if enumValue(row) == "connect" {
+			return true
+		}
+	}
+	// v4 always serializes actions, so an absent list must not widen access.
+	return false
 }
 func dbType(protocol string) string {
 	switch strings.ToLower(protocol) {
@@ -247,6 +464,17 @@ func dbType(protocol string) string {
 		return "postgres"
 	case "sqlserver", "mssql":
 		return "sqlserver"
+	}
+	return ""
+}
+
+// databaseProtocol picks the protocol usable as a database from the protocols
+// permitted on a v4 asset, ignoring ssh and similar administration protocols.
+func databaseProtocol(protocols []string) string {
+	for _, protocol := range protocols {
+		if dbType(protocol) != "" {
+			return protocol
+		}
 	}
 	return ""
 }
@@ -272,21 +500,24 @@ type credentials struct {
 }
 
 type selection struct {
-	ConnectionID string `json:"connectionId"`
-	OrgID        string `json:"orgId"`
-	Kind         string `json:"kind"`
-	ResourceID   string `json:"resourceId"`
-	AccountID    string `json:"accountId"`
-	TargetID     string `json:"targetId"`
-	TargetType   string `json:"targetType"`
-	Database     string `json:"database"`
+	ConnectionID   string `json:"connectionId"`
+	OrgID          string `json:"orgId"`
+	Kind           string `json:"kind"`
+	ResourceID     string `json:"resourceId"`
+	AccountID      string `json:"accountId"`
+	TargetID       string `json:"targetId"`
+	TargetType     string `json:"targetType"`
+	Database       string `json:"database"`
+	InputUsername  string `json:"inputUsername"`
+	InputSecret    string `json:"inputSecret"`
+	UpdateEndpoint bool   `json:"updateEndpoint"`
 }
 
 func (s *session) mint(ctx context.Context, in selection) (*credentials, error) {
 	if !safeID.MatchString(in.ResourceID) || !safeID.MatchString(in.AccountID) || !safeID.MatchString(in.OrgID) {
 		return nil, errors.New("请先选择组织、资源和系统账号")
 	}
-	base, err := resourcePath(in.Kind)
+	base, err := s.client.resourcePath(in.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +535,7 @@ func (s *session) mint(ctx context.Context, in selection) (*credentials, error) 
 	if resource == nil {
 		return nil, errors.New("所选组织中找不到该资源，请重新加载")
 	}
-	accounts, err := s.client.list(ctx, base+in.ResourceID+"/system-users/", in.OrgID, nil)
+	accounts, protocols, err := s.client.accounts(ctx, in.OrgID, in.Kind, in.ResourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +551,10 @@ func (s *session) mint(ctx context.Context, in selection) (*credentials, error) 
 	}
 	protocol := text(account["protocol"])
 	if protocol == "" {
-		protocol = text(resource["type"])
+		protocol = databaseProtocol(protocols)
+	}
+	if protocol == "" {
+		protocol = enumValue(resource["type"])
 	}
 	kind := dbType(protocol)
 	if kind == "" {
@@ -333,30 +567,83 @@ func (s *session) mint(ctx context.Context, in selection) (*credentials, error) 
 	if err != nil {
 		return nil, err
 	}
-	id, err := randomUUID()
-	if err != nil {
-		return nil, errors.New("无法生成令牌 ID")
-	}
-	secretBytes := make([]byte, 32)
-	if _, err = rand.Read(secretBytes); err != nil {
-		return nil, errors.New("无法生成令牌密钥")
-	}
-	secret := base64.RawURLEncoding.EncodeToString(secretBytes)
 	expiry := s.client.now().UTC().Add(time.Duration(s.expireMinutes) * time.Minute).Format(time.RFC3339Nano)
-	body := object{"id": id, "type": in.Kind, "system_user": in.AccountID, "secret": secret, "date_expired": expiry, in.Kind: in.ResourceID}
+	var body object
+	modern := base == ownAssets
+	if modern {
+		// v4 derives the secret itself and identifies the account by the value
+		// the API matches on: the account name on v3.10.24 (where Account.alias
+		// is the name) and the account UUID on v4 (where Account.alias is the id).
+		accountRef := text(account["alias"])
+		if accountRef == "" {
+			accountRef = in.AccountID
+		}
+		inputUsername, inputSecret := "", ""
+		if accountRef == aliasInput {
+			// Manual input: the permission only grants the @INPUT alias, so the
+			// end user supplies the database credentials for this one token.
+			inputUsername = strings.TrimSpace(in.InputUsername)
+			if inputUsername == "" {
+				return nil, errors.New("该账号为手动输入，请填写数据库用户名")
+			}
+			if utf8.RuneCountInString(inputUsername) > 128 {
+				return nil, errors.New("数据库用户名不能超过 128 个字符")
+			}
+			if utf8.RuneCountInString(in.InputSecret) > 4096 {
+				return nil, errors.New("数据库密码过长")
+			}
+			inputSecret = in.InputSecret
+		}
+		body = object{"asset": in.ResourceID, "account": accountRef, "protocol": protocol,
+			"date_expired": expiry, "expire_time": s.expireMinutes * 60, "org_id": in.OrgID,
+			"connect_method": "native", "from_ticket": "", "input_username": inputUsername, "input_secret": inputSecret,
+			"is_reusable": false}
+	} else {
+		id, err := randomUUID()
+		if err != nil {
+			return nil, errors.New("无法生成令牌 ID")
+		}
+		secretBytes := make([]byte, 32)
+		if _, err = rand.Read(secretBytes); err != nil {
+			return nil, errors.New("无法生成令牌密钥")
+		}
+		body = object{"id": id, "type": in.Kind, "system_user": in.AccountID, "secret": base64.RawURLEncoding.EncodeToString(secretBytes),
+			"date_expired": expiry, in.Kind: in.ResourceID}
+	}
 	v, err := s.client.request(ctx, "POST", "/authentication/connection-token/", in.OrgID, nil, body)
 	if err != nil {
 		return nil, err
 	}
 	token := asObject(v)
-	if token == nil || text(token["id"]) != id {
-		return nil, errors.New("令牌响应 ID 不一致，未填入 DBX")
+	if token == nil {
+		return nil, errors.New("令牌响应格式异常，未填入 DBX")
 	}
-	if valid, ok := token["is_valid"].(bool); ok && !valid {
-		return nil, errors.New("JumpServer 返回的令牌无效")
+	// Use the exact ConnectionToken response ID for database proxy login.
+	username := text(token["id"])
+	if username == "" {
+		return nil, errors.New("令牌响应缺少 ID，未填入 DBX")
 	}
-	if returned := text(token["secret"]); returned != "" {
-		secret = returned
+	if modern {
+		if expired, ok := token["is_expired"].(bool); ok && expired {
+			return nil, errors.New("JumpServer 返回的令牌已过期")
+		}
+	}
+	secret := text(token["value"])
+	if !modern {
+		if text(token["id"]) != text(body["id"]) {
+			return nil, errors.New("令牌响应 ID 不一致，未填入 DBX")
+		}
+		if valid, ok := token["is_valid"].(bool); ok && !valid {
+			return nil, errors.New("JumpServer 返回的令牌无效")
+		}
+		// v3 stores the secret the plugin generated, so an empty echo keeps it.
+		secret = text(body["secret"])
+		if returned := text(token["secret"]); returned != "" {
+			secret = returned
+		}
+	}
+	if secret == "" {
+		return nil, errors.New("JumpServer 未返回令牌密钥，未填入 DBX")
 	}
 	if returned := text(token["date_expired"]); returned != "" {
 		parsed, err := parseTokenExpiry(returned)
@@ -368,8 +655,6 @@ func (s *session) mint(ctx context.Context, in selection) (*credentials, error) 
 		}
 		expiry = parsed.UTC().Format(time.RFC3339Nano)
 	}
-	// Use the exact ConnectionToken response ID for database proxy login.
-	username := text(token["id"])
 	name := text(resource["name"])
 	if name == "" {
 		name = text(resource["hostname"])
@@ -402,9 +687,23 @@ func validateDiscoveredEndpoint(host string, port int) error {
 		return errors.New("JumpServer smart 接口未返回有效的数据库代理主机，未填入连接")
 	}
 	if port < 1 || port > 65535 {
-		return errors.New("JumpServer smart 接口未返回有效的 magnus_listen_db_port，未填入连接")
+		return errors.New("JumpServer smart 接口未返回有效的数据库代理端口（magnus_listen_db_port / magnus_port / <protocol>_port），未填入连接")
 	}
 	return nil
+}
+
+// endpointPortField maps a database protocol name to the per-protocol port
+// field used by JumpServer v3.10.24's EndpointSerializer (mysql_port,
+// postgresql_port, etc.).  v4 replaced these with a single magnus_port.
+func endpointPortField(protocol string) string {
+	switch strings.ToLower(protocol) {
+	case "postgres":
+		return "postgresql_port"
+	case "mssql":
+		return "sqlserver_port"
+	default:
+		return strings.ToLower(protocol) + "_port"
+	}
 }
 
 func (c *jmsClient) databaseEndpoint(ctx context.Context, org, kind, resourceID, protocol string) (string, int, error) {
@@ -429,7 +728,17 @@ func (c *jmsClient) databaseEndpoint(ctx context.Context, org, kind, resourceID,
 	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 	}
+	// Port lookup chain:
+	//   1. magnus_listen_db_port  – old v3 (≤3.8)
+	//   2. magnus_port            – v4.10.19+ unified port
+	//   3. <protocol>_port        – v3.10.24 per-protocol fields
 	port := number(endpoint["magnus_listen_db_port"])
+	if port == 0 {
+		port = number(endpoint["magnus_port"])
+	}
+	if port == 0 {
+		port = number(endpoint[endpointPortField(protocol)])
+	}
 	if err := validateDiscoveredEndpoint(host, port); err != nil {
 		return "", 0, err
 	}
@@ -437,18 +746,32 @@ func (c *jmsClient) databaseEndpoint(ctx context.Context, org, kind, resourceID,
 }
 
 func newConnectionLink(c credentials) (string, error) {
-	if err := validateDiscoveredEndpoint(c.Host, c.Port); err != nil {
-		return "", err
+	return connectionLink(c, selection{})
+}
+
+func connectionLink(c credentials, in selection) (string, error) {
+	if in.TargetID == "" || in.UpdateEndpoint {
+		if err := validateDiscoveredEndpoint(c.Host, c.Port); err != nil {
+			return "", err
+		}
 	}
-	q := url.Values{
-		"v":        {"1"},
-		"user":     {c.Username},
-		"password": {c.Password},
-		"type":     {c.Type},
-		"host":     {c.Host},
-		"port":     {strconv.Itoa(c.Port)},
-		"name":     {c.Name + " · JumpServer"},
+	q := url.Values{"v": {"1"}, "user": {c.Username}, "password": {c.Password}}
+	if in.TargetID != "" {
+		if len(in.TargetID) > 128 || strings.ContainsAny(in.TargetID, "\r\n\x00") {
+			return "", errors.New("目标连接 ID 无效")
+		}
+		q.Set("id", in.TargetID)
+		if in.UpdateEndpoint {
+			q.Set("host", c.Host)
+			q.Set("port", strconv.Itoa(c.Port))
+		}
+	} else {
+		q.Set("type", c.Type)
+		q.Set("host", c.Host)
+		q.Set("port", strconv.Itoa(c.Port))
+		q.Set("name", c.Name+" · JumpServer")
 	}
+	// An empty database must preserve an existing connection's database setting.
 	if c.Database != "" {
 		q.Set("database", c.Database)
 	}

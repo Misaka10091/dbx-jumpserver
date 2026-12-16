@@ -1,1 +1,141 @@
 :root{color-scheme:light dark;--page:var(--color-background,#f8fafb);--ink:var(--color-foreground,#23332e);--muted:var(--color-muted-foreground,#586b64);--line:var(--color-border,#d9e1dd);--field:var(--color-card,#fff);--accent:var(--color-primary,#116953);--on-accent:var(--color-primary-foreground,#fff);font-family:var(--font-sans,"Segoe UI","Microsoft YaHei",sans-serif);font-size:14px}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink)}main{max-width:860px;margin:auto;padding:28px 32px 20px}header{display:flex;align-items:center;justify-content:space-between;gap:16px}.identity{display:flex;align-items:center;gap:12px}.identity svg{width:36px;height:40px;stroke:var(--accent);stroke-width:1.7;fill:none}.eyebrow{margin:0 0 3px;font:11px var(--font-mono,Consolas,monospace);letter-spacing:.12em;color:var(--muted)}h1{font-size:24px;letter-spacing:-.5px;line-height:1.3;margin:0;font-weight:650}h2{font-size:15px;font-weight:650;margin:0}.service{font-size:12px;color:var(--muted);margin:16px 0}.status{padding:11px 13px;background:var(--color-muted,#eaf0ec);border:1px solid var(--line);border-radius:6px;line-height:1.6;overflow-wrap:anywhere}.status[data-tone="error"]{border-left:4px solid var(--color-destructive,#b3261e)}.status[data-tone="success"]{border-left:4px solid var(--accent)}fieldset{padding:0;margin:0;border:0;min-width:0}section{border-bottom:1px solid var(--line);padding:24px 0}.section-title{display:flex;gap:9px;align-items:center;margin-bottom:18px}.section-title span{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--line);border-radius:50%;color:var(--muted);font:12px var(--font-mono,Consolas,monospace)}.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:16px}label{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:600;margin:0 0 16px}input,select{font:14px var(--font-sans,"Segoe UI","Microsoft YaHei",sans-serif);width:100%;border:1px solid var(--line);border-radius:5px;min-height:38px;padding:7px 10px;background:var(--field);color:var(--ink)}input::placeholder{color:var(--muted);opacity:1}button{border:1px solid var(--line);border-radius:5px;min-height:36px;padding:8px 14px;font:600 12px var(--font-sans,"Segoe UI","Microsoft YaHei",sans-serif);cursor:pointer;transition:background-color .15s,opacity .15s}.secondary{color:var(--ink);background:var(--field)}.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);padding:10px 18px}.secondary:hover:enabled{background:var(--color-muted,#eaf0ec)}.primary:hover:enabled{filter:brightness(.92)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid var(--color-ring,var(--accent));outline-offset:3px}.search-row{display:flex;align-items:flex-end;gap:10px;margin-bottom:16px}.search-row label{margin:0}.grow{flex:1;min-width:0}.search-row button{height:38px}.hint,.footnote{font-size:12px;line-height:1.65;color:var(--muted);margin:8px 0 0}.check{flex-direction:row;align-items:center;font-weight:400;gap:8px}.check input{min-height:0;width:16px;height:16px;accent-color:var(--accent)}.gateway{font:12px var(--font-mono,Consolas,monospace);color:var(--muted);overflow-wrap:anywhere}footer{padding:22px 0 4px}footer>div{display:flex;gap:10px}footer .hint{margin-top:12px}.footnote{margin-top:16px}#preview-panel{border:1px solid var(--line);border-radius:6px;padding:18px;margin-top:20px}#preview-values{margin-top:14px}.value-row{display:grid;grid-template-columns:70px 1fr auto;gap:8px;align-items:center;margin-bottom:10px}.value-row label{margin:0}.value-row input{font-family:var(--font-mono,Consolas,monospace)}[hidden]{display:none!important}@media(max-width:560px){main{padding:20px 16px}.grid{grid-template-columns:1fr;gap:0}header{align-items:flex-start}h1{font-size:21px}.value-row{grid-template-columns:54px 1fr auto}.value-row button{padding:8px}.identity svg{width:30px}.primary{padding:10px 12px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(prefers-color-scheme:dark){:root:not([data-dbx-theme]){--page:#18211e;--ink:#e0e9e3;--muted:#adbbb3;--line:#405047;--field:#202d26;--accent:#80c9b0;--on-accent:#10271d}}.profile-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:end}.profile-row label{margin:0}.profile-row button{height:38px;white-space:nowrap}.dialog-backdrop{position:fixed;inset:0;background:rgba(10,20,17,.42);display:grid;place-items:center;padding:20px;z-index:50}.dialog{width:min(440px,100%);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.22)}.dialog h2{font-size:18px;margin:0 0 6px}.dialog .hint{margin:0 0 14px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.primary.destructive{background:var(--color-destructive,#b3261e);border-color:var(--color-destructive,#b3261e);color:#fff}.dialog-error{color:var(--color-destructive,#b3261e)}@media(max-width:700px){.profile-row{grid-template-columns:1fr 1fr}.profile-row label{grid-column:1/-1}.profile-row button{width:100%}}
+
+.workbench-switch { display: flex; gap: 8px; margin: 12px 0 18px; }
+.workbench-switch [aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
+.ssh-file-toolbar { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 6px; }
+[data-file="path"] { flex: 1; min-width: min(150px, 100%); font-family: var(--font-mono, Consolas, monospace); }
+[data-file="filter"] { width: min(42%, 220px); margin-left: auto; min-height: 32px; font-size: 12px; }
+[data-file="progress"] { width: 100%; height: 5px; flex: none; }
+.ssh-file-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.ssh-file-scroll table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; table-layout: fixed; }
+.ssh-file-scroll th { position: sticky; top: 0; z-index: 1; background: var(--field); }
+.ssh-file-scroll th, .ssh-file-scroll td { padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.ssh-file-scroll tr[data-selected] { background: var(--selected); }
+.ssh-file-name {
+  color: var(--ink); background: none; border: 0; min-height: 26px; padding: 3px 0;
+  font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; text-align: left;
+}
+.ssh-file-name svg { vertical-align: -3px; margin-right: 6px; }
+.ssh-file-name:hover { color: var(--accent); }
+.ssh-file-toolbar button.ssh-file-delete { color: var(--color-destructive, #b3261e); }
+.ssh-file-selection { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ssh-file-scroll th.ssh-file-check { width: 36px; }
+.ssh-file-scroll th:nth-child(2) { width: auto; }
+.ssh-file-scroll th:nth-child(3) { width: 14%; }
+.ssh-file-scroll th:nth-child(4) { width: 28%; }
+.ssh-file-scroll input[type="checkbox"] { width: 14px; height: 14px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.ssh-delete-dialog { color: var(--ink); }
+.ssh-delete-dialog::backdrop { background: rgba(10, 20, 17, .42); }
+.ssh-delete-dialog ul { max-height: min(32vh, 15rem); overflow: auto; overflow-wrap: anywhere; padding-inline-start: 20px; }
+/* 工作台使用 DBX 主题颜色，终端始终采用高对比度深色背景。 */
+body[data-ssh-workspace] { overflow: hidden; }
+body[data-ssh-workspace] main {
+  height: 100vh; height: 100dvh; padding: 0; max-width: none; display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 48px minmax(0, 1fr);
+  --hover: color-mix(in srgb, var(--ink) 6%, var(--field));
+  --selected: color-mix(in srgb, var(--accent) 12%, var(--field));
+}
+body[data-ssh-workspace] header { margin: 0 14px; align-items: center; }
+body[data-ssh-workspace] .identity { gap: 7px; }
+body[data-ssh-workspace] .identity svg { width: 23px; height: 26px; }
+body[data-ssh-workspace] h1 { font-size: 17px; }
+body[data-ssh-workspace] .service { margin: 0; align-self: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body[data-ssh-workspace] .workbench-switch { margin: 0 12px; align-items: center; gap: 2px; }
+body[data-ssh-workspace] .workbench-switch button { padding: 6px 11px; min-height: 30px; border-color: transparent; background: none; color: var(--muted); }
+body[data-ssh-workspace] .workbench-switch button[aria-pressed="true"] { color: var(--accent); background: var(--selected); }
+#ssh-panel { grid-column: 1/-1; display: flex; min-width: 0; min-height: 0; padding: 0; border: 0; border-top: 1px solid var(--line); background: var(--field); }
+#ssh-panel svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#ssh-panel .icon-library { position: absolute; width: 0; height: 0; }
+#ssh-panel button:focus-visible { outline-offset: -2px; }
+#ssh-panel button { white-space: nowrap; }
+#ssh-panel .icon-button, .asset-row, .tree-section, :is(#asset-menu, #terminal-menu) button, .session button, .ssh-tabs button {
+  display: flex; align-items: center; min-height: 30px; background: none; color: inherit; border: 0; padding: 0; border-radius: 4px;
+}
+#ssh-panel .icon-button { justify-content: center; width: 30px; color: var(--muted); flex: none; }
+#ssh-panel .icon-button:hover, .asset-row:hover:enabled, :is(#asset-menu, #terminal-menu) button:hover, .session button:hover, .tree-section:hover { background: var(--hover); color: var(--ink); }
+#asset-side { width: clamp(180px, var(--sidebar-size, 280px), min(48vw, 540px)); display: flex; flex: none; flex-direction: column; min-height: 0; background: var(--field); }
+.asset-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px 10px; gap: 8px; }
+.asset-tools input, .asset-tools select, .ssh-file-toolbar input { min-height: 32px; height: 32px; font-size: 13px; padding: 4px 8px; }
+.asset-search { position: relative; grid-column: 1/-1; }
+#ssh-search { padding-right: 33px; }
+#ssh-find { position: absolute; top: 1px; right: 1px; }
+#asset-scroll { flex: 1; overflow: auto; min-height: 0; scrollbar-width: thin; }
+.tree-section { width: 100%; border-radius: 0; font-size: 13px; padding: 0 9px; gap: 6px; background: var(--page); min-height: 34px; }
+#asset-count { font-weight: 500; color: var(--muted); margin-left: auto; font-size: 12px; padding-right: 6px; }
+#asset-tree, #type-tree { padding: 5px 5px 9px; font-size: 13px; }
+.tree-children { padding-left: 16px; }
+.tree-empty { margin: 6px 0 8px 24px; color: var(--muted); font-size: 12px; }
+.asset-row { font-weight: 400; font-size: 13px; width: 100%; min-width: 96px; gap: 5px; padding: 0 7px 0 5px; }
+.asset-row[data-asset] { padding-left: 26px; gap: 7px; }
+.asset-row span, #ssh-target, .session button[role="tab"] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asset-row[data-active] { color: var(--accent); background: var(--selected); }
+.asset-row:disabled { text-decoration: line-through; cursor: not-allowed; }
+.asset-row svg:last-child { margin-left: auto; opacity: .55; width: 13px!important; }
+.arrow { color: var(--muted); transition: transform .12s; }
+[aria-expanded="true"] > .arrow, .tree-section[aria-expanded="true"] svg { transform: rotate(90deg); }
+.folder, .open { color: color-mix(in srgb, #d99d38 78%, var(--ink)); }
+svg.ssh { color: var(--accent); }
+svg.database { color: color-mix(in srgb, #417fe0 78%, var(--ink)); }
+svg.web { color: color-mix(in srgb, #9264d5 77%, var(--ink)); }
+:is(#asset-menu, #terminal-menu) { position: fixed; z-index: 15; min-width: 175px; padding: 5px; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 5px 24px #0002; }
+:is(#asset-menu, #terminal-menu) button { width: 100%; padding: 0 12px; font-size: 13px; font-weight: 400; }
+#splitter { position: relative; width: 1px; background: var(--line); cursor: col-resize; touch-action: none; z-index: 4; }
+#splitter::before { content: ""; position: absolute; inset: 0 -3px; }
+#splitter:hover, #splitter:focus-visible { background: var(--accent); outline: 1px solid var(--accent); }
+#workspace, #session-body, #ssh-terminal-panel, #ssh-files-panel, .file-pane {
+  display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0;
+}
+.session-bar, .session-tools, .ssh-tabs, .session, #session-tabs, .ssh-terminal-actions, .ssh-file-summary { display: flex; align-items: center; min-width: 0; }
+.session-bar { flex: none; padding-left: 6px; height: 40px; gap: 6px; background: var(--page); border-bottom: 1px solid var(--line); }
+#session-tabs { height: 100%; overflow-x: auto; scrollbar-width: thin; }
+.session { height: 100%; flex: none; padding: 0 5px 0 10px; border-right: 1px solid var(--line); border-top: 2px solid transparent; gap: 4px; }
+.session[data-current] { background: var(--field); border-top-color: var(--accent); }
+.session::before { content: ""; border-radius: 50%; width: 7px; height: 7px; background: var(--muted); }
+.session[data-state="connected"]::before { background: #20ae82; }
+.session[data-state="pending"]::before, .session[data-busy]::before { background: #de9c30; }
+.session button[role="tab"] { display: block; max-width: 165px; padding: 0 4px; font-size: 13px; font-weight: 500; }
+.session .close-tab { font: 18px/1 sans-serif; color: var(--muted); justify-content: center; min-height: 22px; width: 22px; }
+.session-tools { gap: 12px; border-bottom: 1px solid var(--line); padding: 0 10px; min-height: 40px; }
+.ssh-tabs { gap: 6px; flex: none; }
+.ssh-tabs button { padding: 0 9px; height: 39px; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
+.ssh-tabs [aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
+#ssh-target { font-size: 12px; flex: 1; color: var(--muted); }
+#ssh-close, #ssh-retry, .ssh-file-toolbar button { padding: 5px 9px; min-height: 28px; }
+#ssh-welcome { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; color: var(--muted); background: var(--field); }
+.welcome-inner { padding: 25px 14px; text-align: center; }
+#ssh-panel .welcome-logo { color: var(--accent); width: 46px; height: 46px; stroke-width: 1.25; }
+.welcome-inner h2 { margin: 12px 0 24px; color: var(--ink); font-size: 17px; }
+.welcome-inner p { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 13px; text-align: left; }
+.welcome-inner small { display: block; margin-top: 23px; font-size: 12px; }
+#screens { flex: 1; min-height: 0; background: #141821; }
+.ssh-screen { height: 100%; overflow: hidden; padding: 10px; }
+.ssh-screen .xterm { height: 100%; }
+.ssh-screen .xterm .xterm-viewport { background-color: transparent; scrollbar-width: none; overflow-x: hidden; }
+.ssh-terminal-actions, .ssh-file-summary { gap: 8px; flex: none; }
+.ssh-terminal-actions { padding: 5px 10px; justify-content: space-between; min-height: 28px; }
+.ssh-feedback { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.ssh-feedback[data-tone="success"] { color: var(--accent); }
+.ssh-feedback[data-tone="error"] { color: var(--color-destructive, #c64a43); }
+#asset-status:not(:empty) { border-top: 1px solid var(--line); padding: 10px 12px; max-height: 30%; overflow: auto; }
+.file-pane { padding: 10px; gap: 8px; }
+.ssh-file-summary p { max-height: 68px; overflow: auto; }
+.ssh-file-scroll table { min-width: 475px; }
+#ssh-dialog { color: var(--ink); }
+#ssh-dialog::backdrop { background: rgba(10,20,17,.42); }
+#ssh-description { overflow-wrap: anywhere; }
+#ssh-native { margin-right: auto; }
+@media (max-width: 650px) {
+  body[data-ssh-workspace] .service { visibility: hidden; }
+  body[data-ssh-workspace] header { margin: 0 6px; }
+  body[data-ssh-workspace] .workbench-switch { margin: 0 5px; }
+  body[data-ssh-workspace] .workbench-switch button { padding: 5px 6px; }
+  #asset-side { position: absolute; top: 49px; bottom: 0; left: 0; z-index: 5; width: min(var(--sidebar-size, 280px), 85vw); box-shadow: 4px 0 14px #0002; }
+  #splitter { display: none; }
+  #toggle-assets { order: 1; margin: 0 6px 0 auto; }
+  .session-tools { gap: 4px; }
+  #ssh-dialog { padding: 16px; }
+  #ssh-dialog .dialog-actions { flex-wrap: wrap; }
+  .file-pane { overflow: auto; }
+  .ssh-file-scroll { min-height: 110px; }
+  #ssh-target { font-size: 11px; }
+}
