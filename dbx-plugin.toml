@@ -6,4 +6,4 @@ directory = "backend"
 binary = "dbx-jumpserver"
 
 [package]
-include = ["assets", "ui"]
+include = ["assets", "ui", "browser-bin"]

@@ -6,7 +6,7 @@
   const MAX_PROFILES = 50;
   const MAX_PROFILE_NAME = 64;
   const MAX_VALUE = 256;
-  const EMPTY_SELECTION = { orgId: '', kind: 'application', resourceId: '', accountId: '', targetId: '', targetType: '', database: '', updateEndpoint: false };
+  const EMPTY_SELECTION = { orgId: '', kind: 'asset', resourceId: '', accountId: '', targetId: '', targetType: '', database: '', updateEndpoint: false };
   const state = {
     connectionId: '', busy: false, action: '', resources: [], accounts: [], targets: [],
     service: null, profiles: [], activeId: '', profileDialog: null, preview: null, epoch: 0, migrated: false,
@@ -23,8 +23,36 @@
     select.replaceChildren(new Option(placeholder, ''));
     for (const item of items) select.add(new Option(label(item), item.id));
   }
+  // Manual organization IDs are kept as an extra option so the select stays
+  // the single source of truth for the current organization.
+  function ensureOrgOption(id, label = '') {
+    let option = Array.from($('org').options).find((item) => item.value === id);
+    if (!option) {
+      option = new Option(label || `组织 ${id}`, id);
+      $('org').add(option);
+    }
+    $('org').value = id;
+  }
   function clearPreview() { state.preview = null; $('preview-values').replaceChildren(); $('preview-panel').hidden = true; }
-  function readyToFill() { return !!(state.connectionId && $('org').value && $('resource').value && $('account').value); }
+  function currentAccount() { return state.accounts.find((item) => item.id === $('account').value) || null; }
+  // "Manual input" (@INPUT) accounts carry no stored credentials: the user
+  // supplies the database username/password for this one token.
+  function manualRequired() { return currentAccount()?.alias === '@INPUT'; }
+  function manualInput() {
+    if (!manualRequired()) return {};
+    return { inputUsername: $('manual-username').value.trim(), inputSecret: $('manual-password').value };
+  }
+  function updateManualFields() {
+    const required = manualRequired();
+    $('manual-account-row').hidden = !required;
+    $('manual-account-hint').hidden = !required;
+    if (!required) { $('manual-username').value = ''; $('manual-password').value = ''; }
+    updateButtons();
+  }
+  function readyToFill() {
+    return !!(state.connectionId && $('org').value && $('resource').value && $('account').value) &&
+      (!manualRequired() || !!$('manual-username').value.trim());
+  }
   function canFill() { return readyToFill() && (!$('target').value || bridge.capabilities?.connectionEditApi); }
   function updateButtons() {
     const hasService = !!state.service;
@@ -37,7 +65,7 @@
     $('profile-select').disabled = state.busy || !hasService || !state.profiles.length;
     $('profile-new').disabled = state.busy || !hasService || !readyToFill() || state.profiles.length >= MAX_PROFILES;
     $('profile-rename').disabled = state.busy || !hasService || !activeProfile();
-    $('profile-delete').disabled = state.busy || !hasService || state.profiles.length <= 1;
+    $('profile-delete').disabled = state.busy || !hasService || !activeProfile() || state.profiles.length <= 1;
     $('form').setAttribute('aria-busy', String(state.busy));
   }
   async function run(action, loading, actionName = '') {
@@ -65,7 +93,7 @@
   function normalizeSelection(value) {
     const input = value && typeof value === 'object' ? value : {};
     return {
-      orgId: bounded(input.orgId), kind: input.kind === 'asset' ? 'asset' : 'application',
+      orgId: bounded(input.orgId), kind: input.kind === 'application' ? 'application' : 'asset',
       resourceId: bounded(input.resourceId), accountId: bounded(input.accountId),
       targetId: bounded(input.targetId), targetType: bounded(input.targetType, 32),
       database: bounded(input.database), updateEndpoint: !!input.updateEndpoint,
@@ -153,10 +181,11 @@
   }
   function renderProfiles() {
     const select = $('profile-select');
-    select.replaceChildren(new Option(state.profiles.length ? '选择配置' : '暂无配置', ''));
+    select.replaceChildren(new Option(state.profiles.length ? (state.activeId ? '选择配置' : '临时选择（未保存）') : '暂无配置', ''));
     for (const profile of state.profiles) select.add(new Option(profile.name, profile.id));
     if (state.profiles.some((profile) => profile.id === state.activeId)) select.value = state.activeId;
     $('profile-count').textContent = state.profiles.length ? `${state.profiles.length} 个配置 · 修改自动保存` : '';
+    if (state.profiles.length && !state.activeId) $('profile-count').textContent = '从资产树临时选择，另存为配置后才会保存。';
     updateButtons();
   }
   function defaultProfileName() {
@@ -178,7 +207,7 @@
       const endpoint = $('update-endpoint').checked ? '同时填入从 JumpServer smart 接口获取的主机和端口。' : '';
       $('target-hint').textContent = `将在 DBX 编辑表单中填入临时用户名和密码。${endpoint}数据库名留空时沿用原值。`;
     }
-    $('lifetime').textContent = `令牌有效期 ${state.service?.expireMinutes || 60} 分钟 · 连接地址自动发现`;
+    $('lifetime').textContent = '令牌有效期由 JumpServer 服务端控制 · 连接地址自动发现';
     updateButtons();
   }
   function refreshTargets(preferred = '') {
@@ -193,14 +222,15 @@
   }
   async function loadAccounts(preferred = '') {
     state.accounts = []; options($('account'), [], '请选择系统账号', String); refreshTargets();
+    $('manual-username').value = ''; $('manual-password').value = ''; updateManualFields();
     if (!$('resource').value) { updateButtons(); return; }
     const data = await invoke('jumpserver/accounts', selection());
     state.accounts = data.items;
     options($('account'), state.accounts, state.accounts.length ? '请选择系统账号' : '没有受支持的数据库账号，请检查授权',
-      (item) => `${item.name}${item.username ? ` / ${item.username}` : ''} · ${item.protocol}`);
+      (item) => item.alias === '@INPUT' ? `手动输入 · ${item.protocol}` : `${item.name}${item.username ? ` / ${item.username}` : ''} · ${item.protocol}`);
     if (state.accounts.some((account) => account.id === preferred)) $('account').value = preferred;
     else if (state.accounts.length === 1) $('account').value = state.accounts[0].id;
-    refreshTargets();
+    refreshTargets(); updateManualFields();
   }
   async function loadResources(preferredResource = '', preferredAccount = '') {
     clearPreview(); state.resources = []; state.accounts = [];
@@ -216,19 +246,38 @@
     }
     status(`已加载 ${state.resources.length} 个资源。`);
   }
+  // JumpServer v4 only exposes application publication through xpack, so the
+  // workbench falls back to plain assets instead of failing on a missing route.
+  function enforceKind() {
+    const select = $('kind');
+    if (state.service?.applicationSupported !== false) {
+      select.disabled = false;
+      for (const option of select.options) option.hidden = false;
+      return '';
+    }
+    const switched = select.value === 'application';
+    for (const option of select.options) option.hidden = option.value === 'application';
+    select.disabled = true;
+    select.value = 'asset';
+    return switched ? '该 JumpServer 未开放应用发布接口，已改用普通资产' : '';
+  }
   async function applyProfileSelection(value) {
     const saved = normalizeSelection(value);
     const warnings = [];
     clearPreview();
     $('kind').value = saved.kind;
+    const kindFallback = enforceKind();
+    if (kindFallback) warnings.push(kindFallback);
     $('database').value = saved.database;
     $('update-endpoint').checked = saved.updateEndpoint;
     $('search').value = '';
-    const org = state.service?.organizations.find((item) => item.id === saved.orgId);
+    const organizations = state.service?.organizations || [];
+    const org = organizations.find((item) => item.id === saved.orgId);
     if (org) $('org').value = org.id;
-    else if (state.service?.organizations.length === 1) $('org').value = state.service.organizations[0].id;
+    else if (saved.orgId && !organizations.length) ensureOrgOption(saved.orgId);
+    else if (organizations.length === 1) $('org').value = organizations[0].id;
     else $('org').value = '';
-    if (saved.orgId && !org && state.service?.organizations.length !== 1) warnings.push('原组织已不可用');
+    if (saved.orgId && !org && organizations.length > 1) warnings.push('原组织已不可用');
     if ($('org').value) {
       await loadResources(saved.resourceId, saved.accountId);
       if (saved.resourceId && !state.resources.some((resource) => resource.id === saved.resourceId)) warnings.push('原数据库已不可用');
@@ -251,18 +300,21 @@
     state.service = null; state.profiles = []; state.activeId = ''; state.profileDialog = null; clearPreview();
     state.connectionId = bridge.context?.connectionId || '';
     if (!state.connectionId) { status('请先在 DBX 新建并连接“JumpServer 凭证服务”，再打开它的工作台。', 'error'); return; }
-    const service = await invoke('jumpserver/profile');
+    const service = await profile(state.connectionId);
     if (epoch !== state.epoch) return;
+    service.organizations = Array.isArray(service.organizations) ? service.organizations : [];
     state.service = service;
     $('service').textContent = `${service.username} · JumpServer 凭证服务`;
     options($('org'), service.organizations, '选择实际组织', (org) => org.name);
+    $('manual-org-row').hidden = service.organizations.length > 0;
+    enforceKind();
     state.targets = bridge.capabilities?.connectionsApi ? await bridge.getConnections() : [];
     await loadProfiles();
     if (epoch !== state.epoch) return;
     renderProfiles();
     const active = activeProfile();
     const warnings = active ? await applyProfileSelection(active.selection) : [];
-    if (!service.organizations.length) status('用户信息没有返回组织列表，请检查 JumpServer 版本和组织权限。', 'error');
+    if (!service.organizations.length) status('未能从用户信息自动获取组织列表（JumpServer 版本差异或该 API Key 用户没有任何组织）。请在上方“手动输入组织 ID”中填写组织 UUID 后继续，或确认该用户已加入组织。', 'error');
     else if (warnings.length) status(`已恢复配置「${active.name}」，但${warnings.join('、')}，请重新选择后保存。`, 'error');
     else if (state.migrated) status(`已将原来的单条选择迁移为配置「${active.name}」。`);
     else if (readyToFill()) status(`已恢复配置「${active.name}」，${canFill() ? '可直接刷新并填入 DBX' : '可获取参数后手动填入'}。`);
@@ -272,7 +324,7 @@
     if (state.busy) return;
     const active = activeProfile();
     if (mode === 'create' && !readyToFill()) { status('请先选择组织、数据库资源和系统账号，再另存为配置。', 'error'); return; }
-    if (!active) return;
+    if (!active && mode !== 'create') return;
     state.profileDialog = { mode, profileId: mode === 'create' ? '' : active.id, returnFocus: document.activeElement };
     const deletion = mode === 'delete';
     $('profile-dialog-title').textContent = mode === 'create' ? '另存为新配置' : mode === 'rename' ? '重命名配置' : '删除配置';
@@ -328,7 +380,7 @@
       if (mode === 'create') {
         if (state.profiles.length >= MAX_PROFILES) { profileDialogError(`最多保存 ${MAX_PROFILES} 个配置。`); return; }
         const onlyProfile = state.profiles.length === 1 ? state.profiles[0] : null;
-        const initialBlank = onlyProfile && onlyProfile.name === '默认配置';
+        const initialBlank = state.activeId && onlyProfile && onlyProfile.name === '默认配置';
         // The first named save turns the automatically-created default into
         // the user's profile instead of leaving an extra unnamed duplicate.
         const profile = initialBlank ? onlyProfile : { id: newProfileId(), name: '', selection: null };
@@ -392,12 +444,22 @@
     $('preview-panel').hidden = false;
   }
   $('org').addEventListener('change', () => run(async () => { await loadResources(); await saveSelection(); }, '正在加载组织资源…'));
+  $('manual-org-apply').addEventListener('click', () => run(async () => {
+    const id = $('manual-org').value.trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('组织 ID 格式无效，请填写 JumpServer 组织 UUID。');
+    ensureOrgOption(id);
+    await loadResources();
+    await saveSelection();
+  }, '正在加载组织资源…'));
+  $('manual-org').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); $('manual-org-apply').click(); } });
   $('kind').addEventListener('change', () => run(async () => { await loadResources(); await saveSelection(); }, '正在切换资源类型…'));
   $('search-button').addEventListener('click', () => run(async () => { await loadResources(); await saveSelection(); }, '正在搜索数据库…'));
   $('search').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); $('search-button').click(); } });
   $('resource').addEventListener('change', () => run(async () => { clearPreview(); await loadAccounts(); await saveSelection(); status('已加载系统账号。'); }, '正在加载系统账号…'));
   function persistChange() { void saveSelection().catch(() => status('选择尚未保存，请重新选择后重试。', 'error')); }
-  $('account').addEventListener('change', () => { clearPreview(); refreshTargets(); updateButtons(); persistChange(); });
+  $('account').addEventListener('change', () => { clearPreview(); refreshTargets(); updateManualFields(); persistChange(); });
+  $('manual-username').addEventListener('input', () => { clearPreview(); updateButtons(); });
+  $('manual-password').addEventListener('input', () => { clearPreview(); updateButtons(); });
   $('target').addEventListener('change', () => { clearPreview(); targetHint(); persistChange(); });
   $('database').addEventListener('change', () => { clearPreview(); persistChange(); });
   $('update-endpoint').addEventListener('change', () => { clearPreview(); targetHint(); persistChange(); });
@@ -418,7 +480,7 @@
   $('fill').addEventListener('click', () => {
     if (!canFill()) return;
     const epoch = state.epoch;
-    const current = selection();
+    const current = { ...selection(), ...manualInput() };
     run(async () => {
       clearPreview(); await saveSelection();
       if (epoch !== state.epoch) return;
@@ -451,9 +513,38 @@
     }, '正在准备临时凭证并打开 DBX 连接表单…', 'fill');
   });
   $('preview').addEventListener('click', () => run(async () => {
-    clearPreview(); await saveSelection(); const value = await invoke('jumpserver/credentials', selection());
+    clearPreview(); await saveSelection(); const value = await invoke('jumpserver/credentials', { ...selection(), ...manualInput() });
     await showPreview(value); status('已获取临时参数。', 'success');
   }, '正在获取连接参数…', 'preview'));
+  // 两个面板初次加载时合并在途的同一组织列表请求。完成后不缓存。
+  let pendingProfile;
+  function profile(id) {
+    if (pendingProfile?.id === id) return pendingProfile.promise;
+    const promise = bridge.invoke('jumpserver/profile', { connectionId: id }, { timeoutMs: 120000 })
+      .finally(() => { if (pendingProfile?.promise === promise) pendingProfile = null; });
+    pendingProfile = { id, promise };
+    return promise;
+  }
+  let initialization;
+  async function selectAsset({ connectionId, orgId, resourceId }) {
+    await initialization;
+    if (state.busy) { status('请等待当前凭证操作完成，再从资产树选择。', 'error'); return; }
+    if (!state.service) await run(initialize, '正在加载 JumpServer 配置…');
+    if (state.connectionId !== connectionId || !state.service) return;
+    await run(async () => {
+      if (!state.service.organizations.some((org) => org.id === orgId)) throw new Error('该组织已不可用，请刷新。');
+      // 保留所有已保存配置，尤其不能沿用另一台数据库的目标连接。
+      state.activeId = '';
+      renderProfiles();
+      $('target').value = '';
+      $('manual-username').value = $('manual-password').value = '';
+      await applyProfileSelection({ orgId, kind: 'asset', resourceId });
+      if ($('resource').value !== resourceId) throw new Error('当前组织未找到该数据库，请刷新资产树。');
+      if (!state.accounts.length) throw new Error('该数据库没有可用的受支持账号，请检查授权或使用原生连接页。');
+      status('已选中数据库。请选择账号，确认后再获取参数或填入 DBX。');
+    }, '正在加载所选数据库的授权账号…');
+  }
+  window.jumpServerDatabase = { selectAsset, profile };
   if (!bridge) { status('此页面需要在 DBX 插件工作台或官方插件开发环境中运行。', 'error'); $('reload').disabled = true; return; }
   await bridge.ready;
   if (bridge.onContext) bridge.onContext(() => {
@@ -461,5 +552,6 @@
     $('profile-dialog').hidden = true; state.profileDialog = null;
     renderProfiles(); status('连接上下文已更改，请点击“重新加载”后继续。'); updateButtons();
   });
-  await run(initialize, '正在加载 JumpServer 组织与配置…');
+  initialization = run(initialize, '正在加载 JumpServer 组织与配置…');
+  await initialization;
 })();
