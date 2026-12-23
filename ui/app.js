@@ -6,7 +6,7 @@
   const MAX_PROFILES = 50;
   const MAX_PROFILE_NAME = 64;
   const MAX_VALUE = 256;
-  const EMPTY_SELECTION = { orgId: '', kind: 'application', resourceId: '', accountId: '', targetId: '', targetType: '', database: '', updateEndpoint: false };
+  const EMPTY_SELECTION = { orgId: '', kind: 'asset', resourceId: '', accountId: '', targetId: '', targetType: '', database: '', updateEndpoint: false };
   const state = {
     connectionId: '', busy: false, action: '', resources: [], accounts: [], targets: [],
     service: null, profiles: [], activeId: '', profileDialog: null, preview: null, epoch: 0, migrated: false,
@@ -65,7 +65,7 @@
   function normalizeSelection(value) {
     const input = value && typeof value === 'object' ? value : {};
     return {
-      orgId: bounded(input.orgId), kind: input.kind === 'asset' ? 'asset' : 'application',
+      orgId: bounded(input.orgId), kind: input.kind === 'application' ? 'application' : 'asset',
       resourceId: bounded(input.resourceId), accountId: bounded(input.accountId),
       targetId: bounded(input.targetId), targetType: bounded(input.targetType, 32),
       database: bounded(input.database), updateEndpoint: !!input.updateEndpoint,
@@ -185,7 +185,7 @@
     const account = state.accounts.find((item) => item.id === $('account').value);
     const resource = state.resources.find((item) => item.id === $('resource').value);
     const protocol = account?.protocol || resource?.protocol;
-    const type = ({ mysql: 'mysql', mariadb: 'mysql', postgresql: 'postgres', postgres: 'postgres', sqlserver: 'sqlserver' })[protocol];
+    const type = ({ mysql: 'mysql', mariadb: 'mysql', postgresql: 'postgres', postgres: 'postgres', sqlserver: 'sqlserver', redis: 'redis', mongodb: 'mongodb', oracle: 'oracle', db2: 'db2', clickhouse: 'clickhouse', dameng: 'dameng' })[protocol];
     const existing = preferred || $('target').value;
     options($('target'), state.targets.filter((item) => (item.dbType || item.dialect) === type), '新建数据库连接', (item) => item.name);
     if (Array.from($('target').options).some((option) => option.value === existing)) $('target').value = existing;

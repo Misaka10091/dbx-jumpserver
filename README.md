@@ -116,7 +116,8 @@ DBX 工作台使用 `sandbox="allow-scripts"`，不放开原生表单提交，�
 
 - 插件声明 Host API 1.5。DBX 桌面版 v0.6.72 起，主窗口工作台可以预填已保存连接的编辑草稿。
 - JumpServer 需要提供可用的数据库代理及 `terminal/endpoints/smart/` 接口。
-- 当前适配 JumpServer v2 兼容接口的 `system_user` / `application` / `asset` 模型；仅提供 `account` 模型的新版本需要单独适配。
+- 连接配置提供「接口协议版本」选项：自动识别（推荐）/ JumpServer 2.x / JumpServer 3.10.x。自动识别会探测 v3.10 接口并在 404 时回退 v2；后续版本可在 `apiVersionFlavors` 与 manifest 选项中继续扩展。
+- 自动识别 JumpServer v2 与 v3.10.x API：v2 使用 `/perms/users/assets/`、`system_user` 令牌；v3.10 使用 `/perms/users/self/assets/`、`/perms/users/self/assets/<id>/` 授权账号与 `connection-token`（`id` + `value`）接口，并从 `terminal/endpoints/smart/` 读取数据库代理端口（v3.10 的 `mysql_port` / `mariadb_port` / `postgresql_port` / `sqlserver_port` / `redis_port` / `oracle_port`，以及新版统一 `magnus_port`）。支持 MySQL、MariaDB、PostgreSQL、SQL Server、Redis、MongoDB、Oracle、DB2、ClickHouse、达梦；具体能否连接取决于服务端数据库代理版本（例如 JumpServer v3.10.5 的 Magnus 不提供 MongoDB 代理端口）。Redis 使用 `<token_id>@<token_value>` 作为密码；JumpServer v3.10 仅支持“普通资产”（应用资源接口已不存在）。
 - 自动预填新建连接需要 Sidecar 和 DBX 桌面版运行在同一台电脑。Web / Docker 部署可用 **获取参数** 手动填入。
 - 预填支持 DBX 内置 MySQL、PostgreSQL 和 SQL Server 的字段模式连接。可用字段由 DBX 根据目标连接判断。
 - 尚未使用真实 JumpServer 凭据做完整端到端验证，也未在已签名安装的 DBX 客户端中完成最终验证。

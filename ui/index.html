@@ -21,11 +21,11 @@
       </section>
       <section aria-labelledby="source-heading">
         <div class="section-title"><span>2</span><h2 id="source-heading">选择数据库</h2></div>
-        <div class="grid"><label>组织<select id="org" required><option value="">选择实际组织</option></select></label><label>资源类型<select id="kind"><option value="application">应用（我的应用）</option><option value="asset">普通资产</option></select></label></div>
+        <div class="grid"><label>组织<select id="org" required><option value="">选择实际组织</option></select></label><label>资源类型<select id="kind"><option value="asset">普通资产</option><option value="application">应用（仅 JumpServer v2）</option></select></label></div>
         <div class="search-row"><label class="grow">搜索资源<input id="search" placeholder="按数据库名称搜索" maxlength="256" type="search"></label><button id="search-button" class="secondary" type="button">搜索</button></div>
         <label>数据库资源<select id="resource" required><option value="">先选择组织，再加载资源</option></select></label>
         <label>系统账号<select id="account" required><option value="">先选择数据库资源</option></select></label>
-        <p class="hint">支持 MySQL、MariaDB、PostgreSQL 和 SQL Server。找不到数据库时，请检查组织和“应用 / 资产”类型。</p>
+        <p class="hint">支持 MySQL、MariaDB、PostgreSQL、SQL Server、Redis、MongoDB、Oracle、DB2、ClickHouse、达梦，具体取决于 JumpServer 版本和数据库代理支持。JumpServer v3.10 请选择“普通资产”；找不到数据库时，请检查组织和资源类型。</p>
       </section>
       <section aria-labelledby="target-heading">
         <div class="section-title"><span>3</span><h2 id="target-heading">填入 DBX 连接</h2></div>

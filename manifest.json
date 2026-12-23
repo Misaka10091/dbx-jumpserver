@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.misaka10091.jumpserver",
   "name": "JumpServer",
-  "version": "0.1.1",
+  "version": "0.2.3",
   "publisher": "dbx-jumpserver",
   "description": "获取 JumpServer 临时连接凭证，一键填入 DBX 数据库连接表单。",
   "icon": "assets/plugin.svg",
@@ -27,6 +27,19 @@
         { "key": "access_key", "label": "AccessKey ID", "type": "password", "binding": "secret", "required": true },
         { "key": "secret_key", "label": "AccessKey Secret", "type": "password", "binding": "secret", "required": true },
         { "key": "org_id", "label": "初始组织 ID（可选）", "type": "text", "binding": "config", "description": "留空时用所有组织验证，进入工作台后选择实际组织。" },
+        {
+          "key": "api_version",
+          "label": "接口协议版本",
+          "type": "select",
+          "binding": "config",
+          "default": "auto",
+          "options": [
+            { "label": "自动识别（推荐）", "value": "auto" },
+            { "label": "JumpServer 2.x", "value": "v2" },
+            { "label": "JumpServer 3.10.x", "value": "v3" }
+          ],
+          "description": "选择 JumpServer 接口协议版本。自动识别会探测 v3.10 接口，404 时回退 v2；后续版本可继续扩展选项。"
+        },
         { "key": "expire_minutes", "label": "令牌有效期（分钟）", "type": "number", "binding": "config", "default": 60 }
       ],
       "capabilities": ["test", "connect", "disconnect"],

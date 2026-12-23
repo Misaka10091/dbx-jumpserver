@@ -117,6 +117,11 @@ func testSession(t *testing.T, accountProtocol string, scenarios ...apiScenario)
 			t.Error("wrong organization")
 		}
 		switch r.URL.Path {
+		case "/api/v1/perms/users/self/assets/":
+			// v3-only probe used for API flavor detection; v2 returns HTML 404.
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(404)
+			fmt.Fprint(w, "<!DOCTYPE html><title>Not found</title>")
 		case "/api/v1/perms/users/applications/":
 			fmt.Fprint(w, `{"count":1,"results":[{"id":"db-1","name":"订单数据库","type":"mysql"}]}`)
 		case "/api/v1/perms/users/applications/db-1/system-users/":
