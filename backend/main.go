@@ -8,17 +8,21 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
 
 const pluginID = "io.github.misaka10091.jumpserver"
-const version = "0.1.1"
+const version = "0.2.0"
 
 type session struct {
 	client        *jmsClient
 	username      string
 	expireMinutes int
+	apiVersion    string
+	flavorMu      sync.Mutex
+	flavor        apiFlavor
 }
 
 type plugin struct {
@@ -67,9 +71,18 @@ func parseSession(raw json.RawMessage) (string, *session, error) {
 	if minutes < 1 || minutes > 1440 {
 		return "", nil, errors.New("令牌有效期必须在 1–1440 分钟之间")
 	}
+	apiVersion := strings.ToLower(strings.TrimSpace(text(c.Config["api_version"])))
+	if apiVersion == "" {
+		apiVersion = "auto"
+	}
+	if apiVersion != "auto" {
+		if _, ok := apiVersionFlavors[apiVersion]; !ok {
+			return "", nil, fmt.Errorf("不支持的 JumpServer API 版本 %q（可选：auto、v2、v3）", apiVersion)
+		}
+	}
 	// Ignore legacy username_template values saved by older plugin versions.
 	// Database proxy credentials always use the raw ConnectionToken ID.
-	return c.ID, &session{client: client, expireMinutes: minutes}, nil
+	return c.ID, &session{client: client, expireMinutes: minutes, apiVersion: apiVersion}, nil
 }
 
 func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -145,12 +158,37 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 		if !safeID.MatchString(in.OrgID) {
 			return nil, errors.New("请先选择实际组织")
 		}
-		path, err := resourcePath(in.Kind)
+		if len(in.Search) > 256 {
+			return nil, errors.New("搜索关键词过长")
+		}
+		flavor, err := s.detectFlavor(ctx, in.OrgID)
 		if err != nil {
 			return nil, err
 		}
-		if len(in.Search) > 256 {
-			return nil, errors.New("搜索关键词过长")
+		if flavor == flavorV3 {
+			if in.Kind != "asset" {
+				return nil, errors.New("JumpServer v3 不支持应用资源，请选择普通资产")
+			}
+			var items []object
+			if method == "jumpserver/resources" {
+				items, err = s.v3Resources(ctx, in.OrgID, urlValues(in.Search))
+			} else {
+				if !safeID.MatchString(in.ResourceID) {
+					return nil, errors.New("请先选择数据库资源")
+				}
+				items, err = s.v3Accounts(ctx, in.OrgID, in.ResourceID)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if items == nil {
+				items = []object{}
+			}
+			return object{"items": items}, nil
+		}
+		path, err := resourcePath(flavorV2, in.Kind)
+		if err != nil {
+			return nil, err
 		}
 		query := urlValues(in.Search)
 		if method == "jumpserver/accounts" {
@@ -165,9 +203,9 @@ func (p *plugin) handle(ctx context.Context, method string, raw json.RawMessage)
 		}
 		items := []object{}
 		for _, r := range rows {
-			protocol := text(r["protocol"])
+			protocol := choiceValue(r["protocol"])
 			if protocol == "" {
-				protocol = text(r["type"])
+				protocol = choiceValue(r["type"])
 			}
 			if method == "jumpserver/accounts" && dbType(protocol) == "" {
 				continue
