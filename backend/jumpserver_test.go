@@ -35,7 +35,7 @@ func TestSignatureUsesExactEncodedRequestAndGMT(t *testing.T) {
 
 func TestClientPathNormalizationAndRedirectRefusal(t *testing.T) {
 	for _, path := range []string{"", "/api", "/api/v1", "/api/v1/"} {
-		c, err := newClient("https://example.test"+path, "ak", "sk")
+		c, err := newClient("https://example.test"+path, "ak", "sk", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestClientPathNormalizationAndRedirectRefusal(t *testing.T) {
 		}
 	}
 	for _, endpoint := range []string{"http://example.test", "https://ak:sk@example.test", "https://example.test?secret=x", "file:///tmp/api"} {
-		if _, err := newClient(endpoint, "ak", "sk"); err == nil {
+		if _, err := newClient(endpoint, "ak", "sk", false); err == nil {
 			t.Fatalf("accepted %s", endpoint)
 		}
 	}
@@ -53,7 +53,7 @@ func TestClientPathNormalizationAndRedirectRefusal(t *testing.T) {
 	defer dest.Close()
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, dest.URL, 302) }))
 	defer source.Close()
-	c, _ := newClient(source.URL, "ak", "sk")
+	c, _ := newClient(source.URL, "ak", "sk", false)
 	_, err := c.profile(context.Background(), "")
 	if err == nil || followed {
 		t.Fatal("redirect was followed with signed credentials")
@@ -74,14 +74,14 @@ func TestPaginationSupportsArraysWrappedAssetsAndUntrustedNext(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	c, _ := newClient(server.URL, "ak", "sk")
+	c, _ := newClient(server.URL, "ak", "sk", false)
 	items, err := c.list(context.Background(), "/perms/users/assets/", "org", nil)
 	if err != nil || len(items) != 2 || items[0]["id"] != "first" || requests != 2 {
 		t.Fatalf("unexpected list: %#v %v requests=%d", items, err, requests)
 	}
 	array := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[{"id":"account"}]`) }))
 	defer array.Close()
-	c, _ = newClient(array.URL, "ak", "sk")
+	c, _ = newClient(array.URL, "ak", "sk", false)
 	items, err = c.list(context.Background(), "/accounts/", "org", nil)
 	if err != nil || len(items) != 1 {
 		t.Fatal(items, err)
@@ -93,7 +93,7 @@ func TestRepeatedPaginationFailsInsteadOfLooping(t *testing.T) {
 		fmt.Fprint(w, `{"count":1000,"results":[{"id":"same"}]}`)
 	}))
 	defer server.Close()
-	c, _ := newClient(server.URL, "ak", "sk")
+	c, _ := newClient(server.URL, "ak", "sk", false)
 	if _, err := c.list(context.Background(), "/assets/", "org", nil); err == nil {
 		t.Fatal("duplicate pages accepted")
 	}
@@ -152,7 +152,7 @@ func testSession(t *testing.T, accountProtocol string, scenarios ...apiScenario)
 		}
 	}))
 	t.Cleanup(server.Close)
-	c, _ := newClient(server.URL, "ak", "sk")
+	c, _ := newClient(server.URL, "ak", "sk", false)
 	c.now = func() time.Time { return time.Date(2026, 11, 17, 15, 0, 0, 0, time.FixedZone("CST", 8*3600)) }
 	return &session{client: c, username: "alice", expireMinutes: 60}, &bodies
 }
@@ -234,7 +234,7 @@ func TestErrorsNeverEchoServerSecrets(t *testing.T) {
 		fmt.Fprint(w, `{"secret":"DO_NOT_LEAK"}`)
 	}))
 	defer server.Close()
-	c, _ := newClient(server.URL, "ak", "sk")
+	c, _ := newClient(server.URL, "ak", "sk", false)
 	_, err := c.profile(context.Background(), "")
 	if err == nil || strings.Contains(err.Error(), "DO_NOT_LEAK") {
 		t.Fatal("server error leaked secrets")
@@ -302,5 +302,34 @@ func TestFillOpensOnlyGeneratedLocalDBXURL(t *testing.T) {
 	encoded, _ := json.Marshal(result)
 	if bytes.Contains(encoded, []byte("password")) || bytes.Contains(encoded, []byte(query.Get("user"))) || bytes.Contains(encoded, []byte(query.Get("password"))) {
 		t.Fatal("fill result exposed credentials")
+	}
+}
+
+func TestSessionHTTPOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		endpoint, config string
+		allowed          bool
+	}{
+		{"http://jms.internal:8080", "{}", false},
+		{"http://10.0.0.5", `{"allow_http":false}`, false},
+		{"http://jms.internal", `{"allow_http":"true"}`, false},
+		{"http://jms.internal:8080/jms/api/", `{"allow_http":true}`, true},
+		{"http://10.0.0.5", `{"allow_http":true}`, true},
+		{"http://localhost", "{}", true},
+		{"http://[::1]", "{}", true},
+		{"https://jms.internal", `{"allow_http":true}`, true},
+		{"ftp://jms.internal", `{"allow_http":true}`, false},
+		{"http://user@jms.internal", `{"allow_http":true}`, false},
+		{"http://jms.internal?key=x", `{"allow_http":true}`, false},
+		{"http://jms.internal#fragment", `{"allow_http":true}`, false},
+		{"http://:8080", `{"allow_http":true}`, false},
+	} {
+		raw := fmt.Sprintf(`{"connection":{"id":"service","host":%q,"external_config":%s,"connection_secrets":{"access_key":"ak","secret_key":"sk"}}}`, tc.endpoint, tc.config)
+		_, s, err := parseSession(json.RawMessage(raw))
+		if (err == nil) != tc.allowed {
+			t.Errorf("%s with %s: allowed=%t, err=%v", tc.endpoint, tc.config, tc.allowed, err)
+		} else if err == nil && s.client.base.String() != strings.TrimSuffix(tc.endpoint, "/api/")+"/api/v1" {
+			t.Errorf("unexpected API base: %s", s.client.base)
+		}
 	}
 }

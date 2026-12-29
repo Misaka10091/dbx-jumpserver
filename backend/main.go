@@ -51,12 +51,13 @@ func parseSession(raw json.RawMessage) (string, *session, error) {
 	if err := json.Unmarshal(raw, &in); err != nil || in.Connection.ID == "" {
 		return "", nil, errors.New("缺少 JumpServer 凭证服务连接")
 	}
-	// The API endpoint is an HTTPS URL, not a DBX TCP tunnel target.
+	// The API endpoint is a URL, not a DBX TCP tunnel target.
 	if in.Runtime.Proxy != nil || (in.Runtime.Host != "" && in.Runtime.Host != in.Connection.Host) {
-		return "", nil, errors.New("JumpServer API 凭证服务暂不支持 DBX 隧道；请使用可直连的 HTTPS 地址")
+		return "", nil, errors.New("JumpServer API 凭证服务暂不支持 DBX 隧道；请使用可直连的 JumpServer 地址")
 	}
 	c := in.Connection
-	client, err := newClient(c.Host, c.Secrets["access_key"], c.Secrets["secret_key"])
+	allowHTTP, _ := c.Config["allow_http"].(bool)
+	client, err := newClient(c.Host, c.Secrets["access_key"], c.Secrets["secret_key"], allowHTTP)
 	if err != nil {
 		return "", nil, err
 	}

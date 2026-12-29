@@ -83,7 +83,7 @@ func TestSmartEndpointUsesApplicationAndAssetQueryContracts(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(object{"host": "[2001:db8::1]", "magnus_listen_db_port": 33061, "http_port": 80, "ssh_port": 2222})
 			}))
 			defer server.Close()
-			client, _ := newClient(server.URL, "ak", "sk")
+			client, _ := newClient(server.URL, "ak", "sk", false)
 			host, port, err := client.databaseEndpoint(context.Background(), "org-id", tc.kind, "resource-id", tc.protocol)
 			if err != nil || host != "2001:db8::1" || port != 33061 {
 				t.Fatal("wrong database endpoint; HTTP/SSH ports must not be used", err)

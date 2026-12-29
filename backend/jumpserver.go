@@ -34,15 +34,19 @@ type jmsClient struct {
 	now    func() time.Time
 }
 
-func newClient(endpoint, ak, sk string) (*jmsClient, error) {
+func newClient(endpoint, ak, sk string, allowHTTP bool) (*jmsClient, error) {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("JumpServer 地址无效，请填写 HTTPS 地址")
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("JumpServer 地址无效，请填写 HTTPS 或 HTTP 地址")
 	}
-	host := u.Hostname()
-	ip := net.ParseIP(host)
-	if u.Scheme != "https" && !(u.Scheme == "http" && (host == "localhost" || (ip != nil && ip.IsLoopback()))) {
-		return nil, errors.New("JumpServer 必须使用 HTTPS（本机调试除外）")
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return nil, errors.New("JumpServer 仅支持 HTTPS 或 HTTP")
+	}
+	if u.Scheme == "http" && !allowHTTP {
+		host := u.Hostname()
+		if host != "localhost" && !net.ParseIP(host).IsLoopback() {
+			return nil, errors.New("请使用 HTTPS，或仅在可信网络中开启「允许明文 HTTP」")
+		}
 	}
 	path := strings.TrimRight(u.Path, "/")
 	if strings.HasSuffix(path, "/api/v1") {
