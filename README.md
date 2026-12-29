@@ -59,7 +59,7 @@ tag 必须是 `v<manifest.version>`，不匹配会直接失败。Release 资产�
 
 1. 在 JumpServer 中创建个人 API Key，记录 **AccessKey ID** 和 **AccessKey Secret**。
 2. 在 DBX 新建连接，选择 **JumpServer 凭证服务**。
-3. 填写 JumpServer HTTPS 地址、AccessKey ID、AccessKey Secret；组织 ID 可留空，进入工作台后再选；令牌有效期默认 60 分钟。
+3. 填写 JumpServer 地址（推荐 HTTPS）、AccessKey ID、AccessKey Secret；组织 ID 可留空，进入工作台后再选；令牌有效期默认 60 分钟。
 4. 测试并连接该凭证服务，打开对应工作台。
 5. 选择实际组织、资源类型（应用或资产）、数据库和系统账号。
 6. 选择目标 DBX 连接，或保留“新建数据库连接”。
@@ -84,7 +84,8 @@ tag 必须是 `v<manifest.version>`，不匹配会直接失败。Release 资产�
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | 连接名称 | 是 | 例如“JumpServer / MySQL” |
-| JumpServer 地址 | 是 | 自己的 HTTPS 地址，例如 `https://jumpserver.example.com` |
+| JumpServer 地址 | 是 | 例如 `https://jumpserver.example.com`，仅提供 HTTP 时可填 `http://jms.internal:8080` |
+| 允许明文 HTTP | 否 | 默认关闭。非本机 HTTP 地址需要在该连接中显式开启，仅限可信网络 |
 | AccessKey ID | 是 | JumpServer 个人 API Key ID |
 | AccessKey Secret | 是 | JumpServer 个人 API Key Secret |
 | 初始组织 ID | 否 | 留空时在进入工作台后选择实际组织 |
@@ -125,7 +126,8 @@ DBX 工作台使用 `sandbox="allow-scripts"`，不放开原生表单提交，�
 
 - AccessKey ID / Secret 由 DBX Secret Store 管理，Sidecar 仅在连接期间保留必要凭据。
 - 工作台配置存储只包含配置名称、组织/资源/账号/目标 ID、数据库名和更新地址开关；不保存密码或令牌。
-- JumpServer API 使用 HTTPS 证书校验，HTTP 跳转不会携带签名凭据继续请求。
+- HTTPS 始终校验证书。插件不会自动降级到 HTTP，也不会跟随重定向。
+- 仅在可信网络中使用明文 HTTP。请求签名不提供加密，网络中的第三方可能读取或篡改响应，包括临时数据库凭证。`localhost` 和回环 IP 仍可直接使用 HTTP 调试。
 - 已保存连接的临时凭证通过宿主桥直接传入编辑草稿。新建连接使用的 `dbx://` 链接包含临时凭证。
 - “获取参数”仅在当前工作台内显示临时凭证，可点击“清除显示”；复制密码会写入系统剪贴板。
 
